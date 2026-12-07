@@ -17,7 +17,8 @@
     "test": "npm run test -w server",
     "typecheck": "tsc -p shared && tsc -p server && tsc -p web --noEmit",
     "db:generate": "npm run db:generate -w server",
-    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+    "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "start": "node build-out/node/server.mjs"
   },
   "engines": {
     "node": ">=20"

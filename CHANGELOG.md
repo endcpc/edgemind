@@ -2,6 +2,7 @@
 
 ## 未發布
 
+- **常駐 Node 部署**：新增 `npm start`（`build-out/node/server.mjs`），單一程序提供前端與 `/api`，可部署到 orkestr.eu、pxxl.app、Docker 或 VPS。單段對話預設 600 秒（`EDGEMIND_SEGMENT_SECONDS`），背景執行在程序內跑，內建每分鐘排程（`EDGEMIND_SCHEDULER=off` 可關閉），非 Neon 的 Postgres 改用 node-postgres 連線池。新增 `pxxl.toml`、`deploy/docker/Dockerfile` 與 docs/deploy-node.md。
 - **內建 Skill `vercel-sandbox`**：用 `http_request` 呼叫 Vercel Sandbox REST API（建立沙盒、執行指令、讀寫檔案、延長／刪除），密鑰 `VERCEL_TOKEN`、`VERCEL_TEAM_ID`、`VERCEL_PROJECT_ID`（允許網域 `api.vercel.com`）。部署在 Netlify、Cloudflare 或 Vercel 都能用；已安裝的使用者下次聊天時自動加入。
 - **生成與傳輸解耦(P1)**:Netlify 上每個回合都不再於 60 秒的請求裡生成 —— `POST /api/chat` 直接回 202,run 交給 15 分鐘的背景函式,頁面改用新的 `GET /api/runs/:id/stream?after=<seq>`(45 秒 SSE 讀取端,只讀 step log 與 `runs.partial`,附 `id:` 供斷線續讀)。長回覆因此**完全不會被平台切斷、不會重新生成、不會消失**;讀取端每 500ms 轉播一次即時文字,`runs.partial` 寫入節流 400ms。背景函式起不來(舊方案)時自動退回原本的串流分段,不影響可用性。`/runs/:id/stream` 也會接手背景孤兒重啟,並在重啟次數用盡時回 `done: paused` 讓頁面顯示「繼續執行」。
 - **背景模式可用瀏覽器端工具**:`code_run` python 以前在背景模式直接報錯;現在會暫停等待開啟中的分頁執行(沒有分頁時 3 分鐘後略過,模型收到錯誤後繼續),因此「一律背景」不會犧牲 Python。

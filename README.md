@@ -184,6 +184,7 @@ npm run db:generate  # 修改 server/src/db/schema.ts 後產生並嵌入 migrati
 
 - **Netlify（主要）**：見 [docs/deploy-netlify.md](docs/deploy-netlify.md)
 - **Cloudflare Pages（次要）**：見 [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)
+- **常駐 Node 伺服器**（orkestr.eu、pxxl.app、Docker、VPS，無 60 秒限制）：見 [docs/deploy-node.md](docs/deploy-node.md)
 - 部署後檢查清單：見 [docs/verification-checklist.md](docs/verification-checklist.md)
 
 > ⚠️ **部署完成後請立即開啟網站設定密碼。** 在設定密碼之前，任何先打開網站的人都能完成首次設定並取得管理權。
@@ -228,6 +229,7 @@ docs/                部署與設定文件
 |---|---|
 | [docs/deploy-netlify.md](docs/deploy-netlify.md) | Netlify 部署：Neon、物件儲存與 CORS、環境變數、建置設定、背景與排程函式、首次設定 |
 | [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md) | Cloudflare Pages 部署：建置設定、wasm 模組、免費方案限制、排程觸發 |
+| [docs/deploy-node.md](docs/deploy-node.md) | 常駐 Node 部署：orkestr.eu、pxxl.app、Docker、內建排程、環境變數 |
 | [docs/configuration.md](docs/configuration.md) | 網頁介面中每一項設定的說明 |
 | [docs/verification-checklist.md](docs/verification-checklist.md) | 部署後要逐項確認的檢查清單 |
 
