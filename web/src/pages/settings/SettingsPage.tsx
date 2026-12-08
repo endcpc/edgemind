@@ -23,6 +23,7 @@ import { ModelsDialog } from "./ModelsDialog";
 import { AgentSettingsSection } from "./AgentSettings";
 import { StorageSection } from "./StorageSettings";
 import { SecretsSection } from "./SecretsSettings";
+import { BackupSection } from "./BackupSettings";
 
 const TYPE_HELP: Record<ProviderType, string> = {
   llm: "支援 OpenAI 相容、Anthropic Messages、Gemini 三種協定，涵蓋 OpenRouter、DeepSeek、Groq、Mistral、xAI、Ollama 等。",
@@ -55,6 +56,7 @@ export function SettingsPage() {
           <TabsTrigger value="memory">記憶</TabsTrigger>
           <TabsTrigger value="secrets">密鑰</TabsTrigger>
           <TabsTrigger value="storage">儲存空間</TabsTrigger>
+          <TabsTrigger value="backup">備份與還原</TabsTrigger>
           <TabsTrigger value="security">帳號安全</TabsTrigger>
           <TabsTrigger value="appearance">外觀</TabsTrigger>
         </TabsList>
@@ -66,6 +68,7 @@ export function SettingsPage() {
         <TabsContent value="memory"><MemorySection /></TabsContent>
         <TabsContent value="secrets"><SecretsSection /></TabsContent>
         <TabsContent value="storage"><StorageSection /></TabsContent>
+        <TabsContent value="backup"><BackupSection /></TabsContent>
         <TabsContent value="security"><SecuritySection /></TabsContent>
         <TabsContent value="appearance">
           <Card>

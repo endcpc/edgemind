@@ -15,6 +15,7 @@ The full documentation is written in 正體中文; this page is a short English 
 - Built-in tools: web search (Tavily, Serper, SearXNG, Jina, Google PSE) and fetch, project files with versions, knowledge-base search, memory, skills, `code_run` (server-side QuickJS JavaScript, in-browser Pyodide Python), `http_request` with a server-side secrets vault, image generation, sub-agents.
 - Own native-fetch MCP client (Streamable HTTP + legacy SSE, OAuth 2.1).
 - API keys, secrets and MCP credentials encrypted with AES-256-GCM.
+- Full backup / restore from 設定 → 備份與還原: one zip with settings, conversations (all branches), files and versions, knowledge bases, memory, skills, MCP, schedules and secrets (re-encrypted with a backup passphrase, so it restores onto a deployment with a different `ENCRYPTION_KEY`), optional Markdown of every conversation; merge or replace on restore. Paged and assembled in the browser, so it works within serverless limits. See [docs/backup.md](docs/backup.md) (正體中文).
 
 ## Environment variables
 

@@ -2,6 +2,8 @@
 
 ## 未發布
 
+- **備份與還原**：設定新增「備份與還原」分頁。匯出一個 zip，包含 manifest（格式／App／資料庫版本）、設定、供應商與模型、專案、對話與所有訊息分支、檔案與舊版本（可排除）、知識庫文件與切塊、記憶、Skills（含資料夾）、MCP、工具權限、排程、密鑰與用量（選用），並可把所有對話另存為 Markdown。API 金鑰、密鑰、MCP 憑證、排程與 GitHub token 以使用者設定的備份密碼重新加密（PBKDF2-SHA256＋AES-256-GCM，WebCrypto），可還原到 `ENCRYPTION_KEY` 不同的部署，也可完全不包含；沒有備份密碼就不會匯出金鑰。不匯出密碼雜湊、工作階段、登入紀錄與稽核紀錄。還原先預覽筆數，可選「合併」（略過已存在的 ID）或「取代」（輸入「清除並還原」確認後先清除資料），驗證備份的資料庫版本，金鑰以目前的 `ENCRYPTION_KEY` 重新加密，檔案上傳回 S3，知識庫向量改為還原後重新建立索引。為了 Netlify／Vercel 的大小與時間限制，匯出與還原都由瀏覽器分頁進行（每頁約 2 MB，物件以預先簽章網址直連 S3，CORS 不通時改由伺服器轉送），每一步都可重試。新增 API `/api/backup/*` 與 docs/backup.md。
+
 - **常駐 Node 部署**：新增 `npm start`（`build-out/node/server.mjs`），單一程序提供前端與 `/api`，可部署到 orkestr.eu、pxxl.app、Docker 或 VPS。單段對話預設 600 秒（`EDGEMIND_SEGMENT_SECONDS`），背景執行在程序內跑，內建每分鐘排程（`EDGEMIND_SCHEDULER=off` 可關閉），非 Neon 的 Postgres 改用 node-postgres 連線池。新增 `pxxl.toml`、`deploy/docker/Dockerfile` 與 docs/deploy-node.md。
 - **內建 Skill `vercel-sandbox`**：用 `http_request` 呼叫 Vercel Sandbox REST API（建立沙盒、執行指令、讀寫檔案、延長／刪除），密鑰 `VERCEL_TOKEN`、`VERCEL_TEAM_ID`、`VERCEL_PROJECT_ID`（允許網域 `api.vercel.com`）。部署在 Netlify、Cloudflare 或 Vercel 都能用；已安裝的使用者下次聊天時自動加入。
 - **生成與傳輸解耦(P1)**:Netlify 上每個回合都不再於 60 秒的請求裡生成 —— `POST /api/chat` 直接回 202,run 交給 15 分鐘的背景函式,頁面改用新的 `GET /api/runs/:id/stream?after=<seq>`(45 秒 SSE 讀取端,只讀 step log 與 `runs.partial`,附 `id:` 供斷線續讀)。長回覆因此**完全不會被平台切斷、不會重新生成、不會消失**;讀取端每 500ms 轉播一次即時文字,`runs.partial` 寫入節流 400ms。背景函式起不來(舊方案)時自動退回原本的串流分段,不影響可用性。`/runs/:id/stream` 也會接手背景孤兒重啟,並在重啟次數用盡時回 `done: paused` 讓頁面顯示「繼續執行」。

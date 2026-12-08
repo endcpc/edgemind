@@ -39,6 +39,12 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   return data as T;
 }
 
+/** Headers for a hand-made mutation request (CSRF double-submit). */
+export function csrfHeaders(): Record<string, string> {
+  const token = readCookie(CSRF_COOKIE);
+  return token ? { [CSRF_HEADER]: decodeURIComponent(token) } : {};
+}
+
 /** Raw-body POST (e.g. a zip upload) with the CSRF header; JSON response. */
 export async function apiUpload<T>(path: string, body: Blob, contentType: string): Promise<T> {
   const token = readCookie(CSRF_COOKIE);
