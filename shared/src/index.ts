@@ -7,3 +7,4 @@ export * from "./kb";
 export * from "./skills";
 export * from "./sandbox";
 export * from "./schedule";
+export * from "./backup";

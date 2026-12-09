@@ -19,6 +19,7 @@ import { mountMemory } from "./routes/memory";
 import { mountSecrets } from "./routes/secrets";
 import { mountSchedules } from "./routes/schedules";
 import { mountUsage } from "./routes/usage";
+import { mountBackup } from "./routes/backup";
 import { idleTick } from "./scheduler/hint";
 
 /** Migrations run at most once per isolate per database URL. */
@@ -140,6 +141,7 @@ export function createApp(deps: AppDeps) {
   mountSecrets(app);
   mountSchedules(app, chatApi, deps);
   mountUsage(app);
+  mountBackup(app, deps);
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   return app;

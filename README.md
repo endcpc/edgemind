@@ -90,6 +90,7 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - **排程任務**：一次／間隔／每日／每週／cron，支援 IANA 時區與日光節約時間；以租約領取，不會重複執行；需要批准的工具會等待你批准。
 - **用量儀表板**：依日期、模型、對話、專案、類型統計 tokens（含快取與推理 tokens）與花費；每日／每月花費上限與 80% 警告，在每次呼叫模型前檢查。
 - **密鑰保險庫**：加密保存 API Key 並綁定允許網域，只在 `http_request` 送出時於伺服器端代入，模型看不到真值。
+- **備份與還原**：一鍵下載完整備份（設定、對話與分支、檔案與版本、知識庫、記憶、Skills、MCP、排程、密鑰；可附 Markdown 對話），金鑰以備份密碼加密，可還原到 `ENCRYPTION_KEY` 不同的部署；分頁進行，不受 Serverless 大小與時間限制。見 [docs/backup.md](docs/backup.md)。
 - **PWA**：可安裝到桌面或手機主畫面，離線時顯示應用程式外殼。
 
 ## 架構概覽
@@ -139,7 +140,7 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - **側邊欄**：新對話、搜尋（含內文片段）、專案（可展開，顯示專案內的對話）、不屬於專案的置頂／最近對話、封存的對話、排程、用量、設定、安裝 App。
 - **聊天頁**：模型與推理強度選擇、權限模式選擇（全部權限會顯示醒目警告）、背景模式開關、批准卡片、提問卡片、瀏覽器端 Python 執行卡片、工具卡片、分支切換、匯出、壓縮較早的對話。
 - **專案頁**：對話（最新的在上、繼續最近的對話、加入現有對話、移出專案）、設定（指示、預設模型、權限、工具篩選）、檔案、知識庫、Skills、MCP、記憶。
-- **設定頁**：供應商、Agent 與權限、知識庫、Skills、MCP、記憶、密鑰、儲存空間、帳號安全、外觀。各項說明見 [docs/configuration.md](docs/configuration.md)。
+- **設定頁**：供應商、Agent 與權限、知識庫、Skills、MCP、記憶、密鑰、儲存空間、備份與還原、帳號安全、外觀。各項說明見 [docs/configuration.md](docs/configuration.md)。
 - **排程頁**：任務清單、立即執行、執行紀錄、觸發器（token 與最近一次觸發）。
 - **用量頁**：花費上限、每日圖表、依模型／類型／對話／專案分類。
 
@@ -231,6 +232,7 @@ docs/                部署與設定文件
 | [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md) | Cloudflare Pages 部署：建置設定、wasm 模組、免費方案限制、排程觸發 |
 | [docs/deploy-node.md](docs/deploy-node.md) | 常駐 Node 部署：orkestr.eu、pxxl.app、Docker、內建排程、環境變數 |
 | [docs/configuration.md](docs/configuration.md) | 網頁介面中每一項設定的說明 |
+| [docs/backup.md](docs/backup.md) | 備份與還原：內容、金鑰加密、合併／取代、檔案格式、Serverless 限制 |
 | [docs/verification-checklist.md](docs/verification-checklist.md) | 部署後要逐項確認的檢查清單 |
 
 本專案採用 [MIT 授權條款](LICENSE)。
