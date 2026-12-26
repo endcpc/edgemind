@@ -154,7 +154,7 @@ describe("projects, models, tools, agent settings", () => {
     await c.req("PUT", "/settings/agent", { fullModeCaps: { maxSteps: 2, maxTokens: null, maxCostUsd: null } });
     h.script = [callsReply([{ id: "a", name: "write_note", args: {} }]), callsReply([{ id: "b", name: "write_note", args: {} }]), textReply("never")];
     let r = await h.chat({ content: "loop" });
-    expect(lastEvent(r.events)).toEqual({ type: "done", status: "completed", reason: "full_mode_step_cap" });
+    expect(lastEvent(r.events)).toEqual({ type: "done", status: "completed", reason: "full_mode_step_cap", limit: 2 });
     expect(h.llmBodies.length).toBe(2);
 
     // token cap

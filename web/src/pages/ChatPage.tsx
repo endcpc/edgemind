@@ -33,6 +33,37 @@ interface MessagesResponse {
   conversation: ConvMeta & { activeLeafId: string | null };
   messages: StoredMessageDTO[];
   activeRun: ActiveRunDTO | null;
+  /** The conversation's latest run when none is unfinished (how its last turn ended). */
+  latestRun?: { id: string; status: string; finishReason: string | null; capLimit: number | null; continuable: boolean; error?: string | null } | null;
+}
+
+/** Finish reasons of a run that stopped at a step / token / cost cap: it can be continued (繼續執行). */
+const CAP_REASONS = ["max_steps", "full_mode_step_cap", "full_mode_token_cap", "full_mode_cost_cap"];
+const isCapReason = (r: unknown): r is string => typeof r === "string" && CAP_REASONS.includes(r);
+
+/** A run of this conversation that stopped at a cap: shown with the limit it reached and 繼續執行. */
+interface CapStop {
+  runId: string;
+  reason: string;
+  limit?: number | null;
+}
+
+/** "Reached … limit" line for a cap stop (with the number when the server reported it). */
+function capStopText(c: CapStop): string {
+  const n = typeof c.limit === "number" && Number.isFinite(c.limit) ? c.limit : null;
+  if (n === null) return t("chat.capReached");
+  switch (c.reason) {
+    case "max_steps":
+      return t("chat.capReachedMaxSteps", { limit: n });
+    case "full_mode_step_cap":
+      return t("chat.capReachedFullModeSteps", { limit: n });
+    case "full_mode_token_cap":
+      return t("chat.capReachedFullModeTokens", { limit: n.toLocaleString(getLocale()) });
+    case "full_mode_cost_cap":
+      return t("chat.capReachedFullModeCost", { limit: n.toLocaleString(getLocale(), { maximumFractionDigits: 4 }) });
+    default:
+      return t("chat.capReached");
+  }
 }
 
 interface ActiveRunDTO {
@@ -68,6 +99,7 @@ export function ChatPage() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pausedRun, setPausedRun] = useState<string | null>(null);
+  const [capStop, setCapStop] = useState<CapStop | null>(null);
   const [background, setBackground] = useState(() => localStorage.getItem("em:background") === "1");
   const [effort, setEffort] = useState<Effort>("");
   const [draftModel, setDraftModel] = useState<string | null>(null);
@@ -136,11 +168,23 @@ export function ChatPage() {
       setTree(Object.fromEntries(r.messages.map((m) => [m.id, m])));
       setLeafId(r.conversation.activeLeafId);
       setPausedRun(null);
+      setCapStop(null);
       stopPolling();
       setBusy(false);
       const ar = r.activeRun;
       if (!ar) {
         setLive(null);
+        // How the latest turn ended, when it is the turn on screen (its last message belongs to that run).
+        const lr = r.latestRun;
+        const leafRun = r.messages.find((m) => m.id === r.conversation.activeLeafId)?.runId ?? null;
+        if (lr && leafRun === lr.id) {
+          if (lr.status === "completed" && lr.continuable && isCapReason(lr.finishReason)) {
+            setCapStop({ runId: lr.id, reason: lr.finishReason, limit: lr.capLimit });
+          } else if (lr.status === "failed" && lr.error) {
+            // a failed run's error stays visible after a reload instead of the turn just ending silently
+            setLive({ ...emptyLive(null, "stream"), status: "failed", error: translateText(lr.error) });
+          }
+        }
       } else if (ar.status === "waiting_approval") {
         // approvals / questions show their cards; browser-side items (code_run python) are started by the effect below
         setLive({ ...emptyLive(ar.id, ar.mode), approvals: ar.approvals, status: ar.status });
@@ -184,6 +228,7 @@ export function ChatPage() {
     setLive(null);
     setBusy(false);
     setPausedRun(null);
+    setCapStop(null);
     setLoading(false);
     if (routeId) load(routeId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -211,9 +256,11 @@ export function ChatPage() {
 
   // ---------------- run lifecycle ----------------
 
-  const finishRun = useCallback(async (id: string | null, status: string, wasNew: boolean) => {
+  const finishRun = useCallback(async (id: string | null, status: string, wasNew: boolean, end?: { runId: string | null; reason?: string; limit?: number | null }) => {
     setBusy(false);
     if (status !== "waiting_approval") setLive((l) => (l && l.error ? { ...l, runId: null } : null));
+    // Stopped at a step / token / cost cap: say which limit and offer 繼續執行 (it used to just stop silently).
+    if (status === "completed" && end?.runId && isCapReason(end.reason)) setCapStop({ runId: end.runId, reason: end.reason, limit: end.limit });
     await ws.refreshConversations().catch(() => {});
     if (wasNew && id && status === "completed") {
       api(`/conversations/${id}/auto-title`, { method: "POST" })
@@ -224,7 +271,7 @@ export function ChatPage() {
     }
   }, [ws]);
 
-  type StreamFlags = { cont: boolean; status: string; approvals: number };
+  type StreamFlags = { cont: boolean; status: string; approvals: number; reason?: string; limit?: number };
   function handleEvent(e: AgentEvent, ctx: { pendingUser?: StoredMessageDTO; wasNew: boolean; flags: StreamFlags }) {
     switch (e.type) {
       case "run": {
@@ -298,6 +345,8 @@ export function ChatPage() {
         break;
       case "done":
         ctx.flags.status = e.status;
+        ctx.flags.reason = e.reason;
+        ctx.flags.limit = e.limit;
         setLive((l) => l && { ...l, status: e.status });
         break;
       case "error":
@@ -320,7 +369,10 @@ export function ChatPage() {
             setLive((l) => ({ ...(l ?? emptyLive(runId, r.mode === "background" ? "background" : "stream")), runId, status: r.status }));
             return;
           }
-          if (r.status === "paused" && r.mode !== "background") {
+          // Nothing executes it any more (a background run past its automatic restarts, or a stale stream segment): following
+          // its step log again would only get the same "resumable" answer back in a loop, so offer 繼續執行 instead.
+          if ((r.status === "paused" && r.mode !== "background") || r.resumable) {
+            setLive((l) => (l && l.error ? { ...l, runId: null } : null));
             if (autoResume.current?.runId !== runId) autoResume.current = { runId, left: 3 };
             if (!tryAutoResume(runId)) setPausedRun(runId);
             return;
@@ -342,6 +394,7 @@ export function ChatPage() {
   const runChat = useCallback(async (body: Record<string, unknown>, opts: { pendingUser?: StoredMessageDTO; wasNew?: boolean } = {}) => {
     setBusy(true);
     setPausedRun(null);
+    setCapStop(null);
     setLive((l) => (l && l.approvals.length ? { ...l, error: undefined } : emptyLive(null, body.mode === "background" ? "background" : "stream")));
     const ctx = { pendingUser: opts.pendingUser, wasNew: !!opts.wasNew, flags: { cont: false, status: "", approvals: 0 } as StreamFlags };
     let currentConv = convId;
@@ -383,7 +436,7 @@ export function ChatPage() {
         await ws.refreshConversations().catch(() => {});
         return;
       }
-      await finishRun(currentConv, status, ctx.wasNew);
+      await finishRun(currentConv, status, ctx.wasNew, { runId: lastRunId, reason: ctx.flags.reason, limit: ctx.flags.limit });
     } catch (e) {
       setBusy(false);
       if (ctx.pendingUser) setTree((t) => { const n = { ...t }; delete n[ctx.pendingUser!.id]; return n; });
@@ -413,6 +466,8 @@ export function ChatPage() {
       try {
         const r = await api<{
           status: string; mode?: string; stale?: boolean; resumable?: boolean;
+          /** how a finished run ended (cap stops can be continued) */
+          finishReason?: string | null; capLimit?: number | null;
           steps: { seq: number; kind: string; payload: any }[]; nextAfter: number;
           /** live text of the background step being generated (null between steps) */
           partial?: { text: string; reasoning: string } | null;
@@ -446,7 +501,7 @@ export function ChatPage() {
         if (["completed", "failed", "stopped"].includes(r.status)) {
           token.stop = true;
           pollRef.current = null;
-          await finishRun(conv ?? convIdRef.current, r.status, wasNew);
+          await finishRun(conv ?? convIdRef.current, r.status, wasNew, { runId, reason: r.finishReason ?? undefined, limit: r.capLimit });
           return;
         }
         if (r.status === "waiting_approval") {
@@ -539,7 +594,7 @@ export function ChatPage() {
         if (ctx.flags.status) {
           token.stop = true;
           pollRef.current = null;
-          await finishRun(conv ?? convIdRef.current, ctx.flags.status, wasNew);
+          await finishRun(conv ?? convIdRef.current, ctx.flags.status, wasNew, { runId, reason: ctx.flags.reason, limit: ctx.flags.limit });
           return;
         }
         await new Promise((r) => setTimeout(r, 250));
@@ -805,6 +860,12 @@ export function ChatPage() {
             <div className="flex items-center justify-center gap-3 rounded-lg border p-3 text-sm" data-testid="paused-run">
               {t("chat.thisTaskIsntFinishedPaused")}
               <Button size="sm" onClick={() => runChat({ runId: pausedRun, action: "continue" })}><Play /> {t("chat.continue")}</Button>
+            </div>
+          )}
+          {capStop && !busy && !pausedRun && path[path.length - 1]?.runId === capStop.runId && (
+            <div className="flex flex-wrap items-center justify-center gap-3 rounded-lg border p-3 text-sm" data-testid="cap-stop">
+              <span>{capStopText(capStop)}</span>
+              <Button size="sm" onClick={() => runChat({ runId: capStop.runId, action: "continue" })}><Play /> {t("chat.continue")}</Button>
             </div>
           )}
           {live?.mode === "background" && busy && (

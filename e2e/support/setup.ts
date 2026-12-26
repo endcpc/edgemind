@@ -36,6 +36,14 @@ export async function ensureSetup(page: Page, opts: { locale?: "zh-TW" | "en" | 
   if (!prov) prov = await api(page, "/providers", "POST", { type: "llm", kind: "openai", name: "Mock LLM", baseUrl: `${MOCK_LLM}/v1` });
   const models: any[] = await api(page, `/providers/${prov.id}/models`, "PUT", { models: [{ modelId: "mock-model", capabilities: { tools: true } }] });
   await page.goto("/");
+  if (locale === null) {
+    // A browser with no language of its own adopts the deployment's (adoptDeploymentLocale, which needs the session, so
+    // only after login) and reloads once; a reload landing in the middle of the spec's next API call destroys its
+    // execution context. Let it happen here: after this second load the language is stored and the page stays put.
+    await page.waitForLoadState("networkidle");
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+  }
   return models[0].id;
 }
 

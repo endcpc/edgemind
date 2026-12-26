@@ -16,7 +16,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import type { AgentEvent, ChatRequest, PendingApprovalDTO, PermissionMode, RunStatus } from "../../../shared/src/index";
 import { TERMINAL_RUN_STATUSES } from "../../../shared/src/index";
 import type { Database } from "../db/client";
-import { auditLogs, projects, runSteps, toolApprovals, usageLogs } from "../db/schema";
+import { auditLogs, projects, runSteps, toolApprovals } from "../db/schema";
 import { getFullModeCaps, getModelPrices } from "../lib/settings";
 import { recordLlmUsage, spendStatus } from "../usage";
 import { AssistantBuilder, localizeLlmError, resolveModel, streamChat, type Fetch, type ResolvedModel, type RetryOptions } from "../llm";
@@ -25,7 +25,7 @@ import { buildMcpTools, mcpRisks } from "../mcp/service";
 import { estimateTokens, getMemorySettings, helperModel, maybeCompact, memoryRecaller, messageTokens } from "../memory";
 import { evaluate, loadGrants, loadPolicies, resolveMode, type Policy } from "./permissions";
 import {
-  appendStep, claimRun, getRun, heartbeat, insertMessage, lastStepSeq, saveRun, setPartial, toMessageDTO, transition, STALE_LEASE_MS,
+  appendStep, claimRun, getRun, heartbeat, insertMessage, lastStepSeq, runUsage, saveRun, setPartial, toMessageDTO, transition, STALE_LEASE_MS,
   type Checkpoint, type PendingTools, type RunRow,
 } from "./store";
 import { ToolDeferred, type Tool, type ToolContext, type ToolRegistry } from "./tools";
@@ -226,7 +226,8 @@ export async function runSegment(env: AgentEnv, runId: string, opts: SegmentOpti
       return { status: "waiting_approval" };
     }
     if (TERMINAL_RUN_STATUSES.includes(cur.status as RunStatus)) {
-      emit({ type: "done", status: cur.status as RunStatus, reason: (cur.checkpoint as Checkpoint | null)?.finishReason });
+      const ccp = cur.checkpoint as Checkpoint | null;
+      emit({ type: "done", status: cur.status as RunStatus, reason: ccp?.finishReason, ...(ccp?.capLimit !== undefined ? { limit: ccp.capLimit } : {}) });
       return { status: cur.status as RunStatus };
     }
     emit({ type: "error", error: { message: pt(locale, "prompt.agent.loop.thisRunIsInProgress"), code: "busy", retryable: true } });
@@ -327,17 +328,21 @@ async function segmentBody(
     return null;
   })();
   const fullCaps = mode === "full" ? await getFullModeCaps(db) : null;
+  const stepLimit = fullCaps?.maxSteps ?? run.maxSteps;
+  const stepReason = fullCaps?.maxSteps ? "full_mode_step_cap" : "max_steps";
+  const capBase = cp.capBase ?? { steps: 0, tokens: 0, costUsd: 0 };
   const prices = await getModelPrices(db);
 
   const audit = (toolName: string, decision: string, detail: Record<string, unknown>) =>
     db.db.insert(auditLogs).values({ action: "tool_call", runId, conversationId, toolName, decision, detail });
 
-  const finalize = async (status: RunStatus, reason?: string, error?: string): Promise<SegmentOutcome> => {
+  const finalize = async (status: RunStatus, reason?: string, error?: string, limit?: number): Promise<SegmentOutcome> => {
     cp.finishReason = reason;
+    cp.capLimit = limit;
     await setPartial(db, runId, null).catch(() => {}); // no run is generating any more: stale live text must not linger
     await saveRun(db, runId, { status, finishedAt: new Date(), checkpoint: cp, error: error ?? null, stepCount });
-    await appendStep(db, runId, "done", { status, reason, error });
-    emit({ type: "done", status, reason });
+    await appendStep(db, runId, "done", { status, reason, error, ...(limit !== undefined ? { limit } : {}) });
+    emit({ type: "done", status, reason, ...(limit !== undefined ? { limit } : {}) });
     if (status === "completed") {
       try {
         env.onCompleted?.(runId);
@@ -580,7 +585,10 @@ async function segmentBody(
     }
 
     // ---------- 2. limits ----------
-    if (stepCount >= run.maxSteps) return finalize("completed", "max_steps");
+    // Step limit: in 全部權限 mode the full-mode cap replaces the per-run `max_steps` setting when it is set (it used to
+    // be applied on top, so a full-mode run stopped at 25 steps long before its 50-step cap). Every cap counts from the
+    // baseline recorded by the last 繼續執行 after a cap stop, so continuing grants a fresh allowance.
+    if (stepCount - capBase.steps >= stepLimit) return finalize("completed", stepReason, undefined, stepLimit);
     if (modelStepsThisSegment > 0 && elapsed() >= opts.softMs) return pause("budget");
     if (deadlineSignal.aborted) return pause("deadline");
     // Never start a model step the hard deadline would cut mid-stream: its output would be thrown away and
@@ -590,16 +598,10 @@ async function segmentBody(
     if (progressed && deadline !== undefined && deadline - Date.now() < Math.min(opts.minStepMs ?? MIN_MODEL_STEP_MS, (opts.hardMs ?? 0) * 0.6)) {
       return pause("budget");
     }
-    if (fullCaps) {
-      if (fullCaps.maxSteps && stepCount >= fullCaps.maxSteps) return finalize("completed", "full_mode_step_cap");
-      if (fullCaps.maxTokens || fullCaps.maxCostUsd) {
-        const [u] = await db.db
-          .select({ tokens: sql<number>`coalesce(sum(coalesce(${usageLogs.inputTokens},0) + coalesce(${usageLogs.outputTokens},0)),0)::float8`, cost: sql<number>`coalesce(sum(${usageLogs.costUsd}),0)::float8` })
-          .from(usageLogs)
-          .where(eq(usageLogs.runId, runId));
-        if (fullCaps.maxTokens && Number(u.tokens) >= fullCaps.maxTokens) return finalize("completed", "full_mode_token_cap");
-        if (fullCaps.maxCostUsd && Number(u.cost) >= fullCaps.maxCostUsd) return finalize("completed", "full_mode_cost_cap");
-      }
+    if (fullCaps && (fullCaps.maxTokens || fullCaps.maxCostUsd)) {
+      const u = await runUsage(db, runId);
+      if (fullCaps.maxTokens && u.tokens - capBase.tokens >= fullCaps.maxTokens) return finalize("completed", "full_mode_token_cap", undefined, fullCaps.maxTokens);
+      if (fullCaps.maxCostUsd && u.costUsd - capBase.costUsd >= fullCaps.maxCostUsd) return finalize("completed", "full_mode_cost_cap", undefined, fullCaps.maxCostUsd);
     }
 
     // ---------- spend caps (用量): checked before every model call ----------
@@ -696,6 +698,8 @@ async function segmentBody(
       await saveCp();
       if (cp.deadlineRetries >= MAX_DEADLINE_RETRIES) {
         const message = pt(locale, "prompt.agent.loop.thisReplyExceededThePlatform", { MAX_DEADLINE_RETRIES });
+        // Recorded in the step log too: pages watching a background run (step-log tap / polling) only see what is logged.
+        await appendStep(db, runId, "error", { message, code: "deadline_limit" });
         emit({ type: "error", error: { message, code: "deadline_limit", retryable: false } });
         return finalize("failed", "deadline_limit", message);
       }

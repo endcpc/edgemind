@@ -67,5 +67,5 @@ export type AgentEvent =
   | { type: "continue"; runId: string; mode?: "stream" | "background"; reason?: "budget" | "deadline" | "deadline_limit"; attempt?: number }
   /** Reader-only: live text of the step being generated (GET /runs/:id/stream). Always replaces, never appends. */
   | { type: "live"; text: string; reasoning: string }
-  | { type: "done"; status: RunStatus; reason?: string }
+  | { type: "done"; status: RunStatus; reason?: string; /** The limit that ended a run stopped by a step / token / cost cap (resumable with `continue`). */ limit?: number }
   | { type: "error"; error: LlmErrorInfo };

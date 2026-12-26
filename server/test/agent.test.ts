@@ -199,7 +199,7 @@ describe("agent loop: basics", () => {
     const { chat } = makeClient();
     script = [calls([{ id: "a", name: "echo", args: { text: "1" } }]), calls([{ id: "b", name: "echo", args: { text: "2" } }]), text("never")];
     const r = await chat({ content: "loop", modelId: modelRowId, maxSteps: 2 });
-    expect(last(r.events)).toEqual({ type: "done", status: "completed", reason: "max_steps" });
+    expect(last(r.events)).toEqual({ type: "done", status: "completed", reason: "max_steps", limit: 2 });
     expect(llmBodies.length).toBe(2);
   });
 
@@ -421,6 +421,9 @@ describe("segments, stop, background", () => {
     expect(rounds).toBe(MAX_DEADLINE_RETRIES - 1);
     expect(last(r.events)).toMatchObject({ type: "done", status: "failed", reason: "deadline_limit" });
     expect(llmBodies).toHaveLength(MAX_DEADLINE_RETRIES);
+    // the failure is in the step log too, so a page following the run there (background tap / polling) shows it
+    const errSteps = await t.database.query<{ payload: any }>(`SELECT payload FROM run_steps WHERE run_id = $1 AND kind = 'error'`, [runIdOf(r.events)]);
+    expect(errSteps.map((s) => s.payload.code)).toEqual(["deadline_limit"]);
     const msgs = await t.database.db.select().from(messages).where(eq(messages.conversationId, convOf(r.events)));
     expect(msgs.filter((m) => m.role === "assistant")).toHaveLength(0);
   });
