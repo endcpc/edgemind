@@ -1,6 +1,6 @@
 /** Run persistence helpers: leases, step log, checkpoints, messages. */
 import type { Locale } from "../i18n";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { toTsvectorLiteral } from "../lib/textsearch";
 import type { Part, RunStatus, StoredMessageDTO } from "../../../shared/src/index";
 import type { Database } from "../db/client";
@@ -41,6 +41,33 @@ export interface Checkpoint {
    * unchanged. Absent ⇒ the deployment setting at segment start (zh-TW when unset).
    */
   locale?: Locale;
+  /**
+   * Usage of the run when it was last continued after stopping at a step / token / cost cap. Every cap compares what the
+   * run used since this baseline, so each 繼續執行 grants a fresh allowance. Absent ⇒ counted from the start.
+   */
+  capBase?: CapBase;
+  /** The limit a cap stop hit (steps, tokens or US$), shown next to 繼續執行. Cleared when the run continues. */
+  capLimit?: number;
+}
+
+export interface CapBase {
+  steps: number;
+  tokens: number;
+  costUsd: number;
+}
+
+/** Finish reasons of a run stopped by a cap: still `completed`, but `continue` resumes it (POST /api/chat). */
+export const CAP_FINISH_REASONS = ["max_steps", "full_mode_step_cap", "full_mode_token_cap", "full_mode_cost_cap"] as const;
+export const isCapFinish = (reason: unknown): boolean => typeof reason === "string" && (CAP_FINISH_REASONS as readonly string[]).includes(reason);
+
+/** Tokens (input + output) and cost recorded for a run so far. */
+export async function runUsage(database: Database, runId: string): Promise<{ tokens: number; costUsd: number }> {
+  const rows = await database.query<{ tokens: number; cost: number }>(
+    `SELECT coalesce(sum(coalesce(input_tokens,0) + coalesce(output_tokens,0)),0)::float8 AS tokens, coalesce(sum(cost_usd),0)::float8 AS cost
+       FROM usage_logs WHERE run_id = $1`,
+    [runId],
+  );
+  return { tokens: Number(rows[0]?.tokens ?? 0), costUsd: Number(rows[0]?.cost ?? 0) };
 }
 
 /**
@@ -116,9 +143,9 @@ export async function saveRun(database: Database, runId: string, patch: Partial<
 }
 
 /** Conditional status transition (e.g. only from 'running'). Returns whether it applied. */
-export async function transition(database: Database, runId: string, from: RunStatus[], patch: Partial<typeof runs.$inferInsert>): Promise<boolean> {
+export async function transition(database: Database, runId: string, from: RunStatus[], patch: Partial<typeof runs.$inferInsert>, extra?: SQL): Promise<boolean> {
   for (const f of from) {
-    const r = await database.db.update(runs).set({ ...patch, updatedAt: new Date() }).where(and(eq(runs.id, runId), eq(runs.status, f))).returning({ id: runs.id });
+    const r = await database.db.update(runs).set({ ...patch, updatedAt: new Date() }).where(and(eq(runs.id, runId), eq(runs.status, f), extra)).returning({ id: runs.id });
     if (r.length) return true;
   }
   return false;

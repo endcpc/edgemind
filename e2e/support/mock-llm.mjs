@@ -1,6 +1,7 @@
 // Tiny OpenAI-compatible mock LLM (streaming chat completions) for the E2E tests.
 // Turn 1 (last message is from the user): a code_run python tool call (a plain 「收到。」 when it contains 純文字). After a tool result: a short text.
 // A first user message containing 密鑰測試 makes an http_request with {{secret:E2B_API_KEY}} (headers; plus a body when it also contains 本文).
+// A first user message containing 步數測試 calls `echo` once per step until 3 tool results are in, then answers 「步數測試完成。」.
 // The tool result that reached the model is kept per prompt (text of the first user message): GET /tool-result?prompt=…
 import http from "node:http";
 
@@ -42,6 +43,19 @@ http.createServer(async (req, res) => {
       chunk(res, { role: "assistant", content: "" });
       chunk(res, { content: "收到。" });
       chunk(res, {}, "stop");
+    } else if (textOf(msgs.find((m) => m.role === "user")).includes("步數測試")) {
+      // step-cap tests: an `echo` tool call per step until 3 tool results are in, then a final text
+      const done = msgs.filter((m) => m.role === "tool").length;
+      if (done >= 3) {
+        chunk(res, { role: "assistant", content: "" });
+        chunk(res, { content: "步數測試完成。" });
+        chunk(res, {}, "stop");
+      } else {
+        const id = `call_${Date.now().toString(36)}_${done}`;
+        chunk(res, { role: "assistant", content: null, tool_calls: [{ index: 0, id, type: "function", function: { name: "echo", arguments: "" } }] });
+        chunk(res, { tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ text: `第 ${done + 1} 步` }) } }] });
+        chunk(res, {}, "tool_calls");
+      }
     } else if (last?.role === "tool") {
       toolResults.set(textOf(msgs.find((m) => m.role === "user")).trim(), last.content);
       chunk(res, { role: "assistant", content: "" });

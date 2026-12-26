@@ -19,7 +19,7 @@ import { BadInput } from "../lib/errors";
 import { hmacHex, timingSafeEqual } from "../lib/crypto";
 import { aiBinding } from "./kb";
 import { abortLocalRun, closeStoppedRun, driveRun, pendingApprovals, runSegment, type AgentEnv } from "../agent/loop";
-import { appendStep, getRun, insertMessage, STALE_LEASE_MS, toMessageDTO, transition, type Checkpoint, type RunOptions, type RunPartial } from "../agent/store";
+import { appendStep, getRun, insertMessage, isCapFinish, runUsage, STALE_LEASE_MS, toMessageDTO, transition, type Checkpoint, type RunOptions, type RunPartial } from "../agent/store";
 import { builtinRegistry } from "../agent/tools";
 import { extractMemories } from "../memory";
 import { fileStore } from "./files";
@@ -347,6 +347,52 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     return null;
   }
 
+  /**
+   * Reopen a run that stopped at a cap (`completed` + a cap finish reason) so `continue` can resume it: only while it is
+   * still the conversation's latest turn. Records the usage baseline the caps count from and flips it to `paused` in one
+   * conditional update (status + step count + leaf, so two concurrent 繼續執行 never both reopen it, and a request holding
+   * a stale read can never rewind a run that was continued and stopped again meanwhile). Returns a 409 response when
+   * refused, null when the run is paused and ready to continue.
+   */
+  async function reopenCappedRun(c: Ctx, run: NonNullable<Awaited<ReturnType<typeof getRun>>>): Promise<Response | null> {
+    const database = c.get("database");
+    const cp = run.checkpoint as Checkpoint | null;
+    if (!cp || !isCapFinish(cp.finishReason)) return c.json({ error: "not_resumable", message: tr(c, "chat.thisRunHasFinishedAnd") }, 409);
+    if (!(await isLatestTurn(c, run.id))) {
+      return c.json({ error: "not_latest", message: tr(c, "chat.thisRunIsNoLonger") }, 409);
+    }
+    const u = await runUsage(database, run.id);
+    const next: Checkpoint = { ...cp, capBase: { steps: run.stepCount, tokens: u.tokens, costUsd: u.costUsd } };
+    delete next.finishReason;
+    delete next.capLimit;
+    const ok = await transition(
+      database, run.id, ["completed"],
+      { status: "paused", finishedAt: null, error: null, checkpoint: next, ...(run.mode === "background" ? { rescueCount: 0, rescuedAt: null } : {}) },
+      sql`${runs.stepCount} = ${run.stepCount} AND ${runs.checkpoint}->>'leafId' = ${cp.leafId} AND ${runs.checkpoint}->>'finishReason' = ${cp.finishReason!}`,
+    );
+    if (!ok) return c.json({ error: "conflict", message: tr(c, "chat.thisRunWasAlreadyContinued") }, 409);
+    await database.db.insert(auditLogs).values({ action: "run_continue", runId: run.id, conversationId: run.conversationId, detail: { after: cp.finishReason } });
+    await appendStep(database, run.id, "continue", { reason: "cap", after: cp.finishReason });
+    return null;
+  }
+
+  /** No newer turn (run, or user message of another run) exists in the run's conversation. */
+  async function isLatestTurn(c: Ctx, runId: string): Promise<boolean> {
+    const rows = await c.get("database").query<{ n: number }>(
+      `WITH r AS (SELECT id, conversation_id, created_at FROM runs WHERE id = $1)
+       SELECT ((SELECT count(*) FROM runs x, r WHERE x.conversation_id = r.conversation_id AND x.id <> r.id AND x.created_at > r.created_at)
+             + (SELECT count(*) FROM messages m, r WHERE m.conversation_id = r.conversation_id AND m.role = 'user'
+                  AND m.created_at > r.created_at AND (m.run_id IS NULL OR m.run_id <> r.id)))::int AS n`,
+      [runId],
+    );
+    return Number(rows[0]?.n ?? 1) === 0;
+  }
+
+  /** Whether a finished run can still be continued with 繼續執行 (stopped at a cap and still the latest turn). */
+  async function capContinuable(c: Ctx, run: { id: string; status: string; checkpoint: unknown }): Promise<boolean> {
+    return run.status === "completed" && isCapFinish((run.checkpoint as Checkpoint | null)?.finishReason) && (await isLatestTurn(c, run.id));
+  }
+
   async function settleOpenRuns(c: Ctx, conversationId: string) {
     const busy = await closeIdleRuns(c, conversationId);
     return busy ? c.json({ error: "run_active", message: tr(c, "chat.thisConversationStillHasA"), runId: busy }, 409) : null;
@@ -364,8 +410,15 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     // ----- continue / resume an existing run -----
     if (body.runId !== undefined) {
       if (!isUuid(body.runId)) throw new BadInput(lmsg("chat.runidIsMalformed"));
-      const run = await getRun(database, body.runId);
+      let run = await getRun(database, body.runId);
       if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
+      // (Other finished runs keep replaying their terminal `done`, so a late automatic resume never turns into an error.)
+      if (run.status === "completed" && body.action === "continue" && isCapFinish((run.checkpoint as Checkpoint | null)?.finishReason)) {
+        // 繼續執行 after a step / token / cost cap: reopen the run with a fresh allowance, then continue it like a paused run.
+        const refused = await reopenCappedRun(c, run);
+        if (refused) return refused;
+        run = (await getRun(database, run.id))!;
+      }
       if (run.mode === "background") {
         // 繼續執行 (or the page's automatic resume): start a background invocation unless one is alive; fresh restarts.
         if (run.status === "paused" || run.status === "pending" || backgroundOrphaned(run)) {
@@ -477,6 +530,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     return c.json({
       id: run.id, conversationId: run.conversationId, userMessageId: run.userMessageId, status: run.status, mode: run.mode,
       stepCount: run.stepCount, maxSteps: run.maxSteps, error: run.error, finishReason: cp?.finishReason ?? null,
+      capLimit: cp?.capLimit ?? null, continuable: await capContinuable(c, run),
       createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), finishedAt: run.finishedAt?.toISOString() ?? null,
       ...runLiveness(run),
       approvals: await pendingApprovals(c.get("database"), run.id, registry, requestLocale(c)),
@@ -497,11 +551,13 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     const partial = run.mode === "background" && run.status === "running" && p && p.base >= nextAfter && steps.length < 500
       ? { text: p.text, reasoning: p.reasoning }
       : null;
+    const fcp = run.checkpoint as Checkpoint | null;
     return c.json({
       status: run.status,
       mode: run.mode,
       ...runLiveness(run),
       stepCount: run.stepCount,
+      ...(TERMINAL_RUN_STATUSES.includes(run.status as RunStatus) ? { finishReason: fcp?.finishReason ?? null, capLimit: fcp?.capLimit ?? null } : {}),
       steps: steps.map((s) => ({ seq: s.seq, kind: s.kind, payload: s.payload, createdAt: s.createdAt.toISOString() })),
       nextAfter,
       partial,
@@ -560,13 +616,19 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
           emit({ type: "done", status: "paused", reason: "paused" });
           return;
         }
+        if (run.status === "stopping" && Date.now() - run.updatedAt.getTime() > STALE_LEASE_MS) {
+          // the segment that should have finished the stop is gone: close it here, or the page would wait forever
+          await closeStoppedRun(c.get("database"), run, (e) => emit(e));
+          return;
+        }
         if (runLiveness(run).resumable) {
           // nothing is executing it any more (restart limit reached): offer 繼續執行 instead of reconnecting forever
           emit({ type: "done", status: "paused", reason: "resumable" });
           return;
         }
         if (TERMINAL_RUN_STATUSES.includes(run.status as RunStatus)) {
-          emit({ type: "done", status: run.status as RunStatus, reason: ((run.checkpoint as Checkpoint | null)?.finishReason) ?? undefined });
+          const dcp = run.checkpoint as Checkpoint | null;
+          emit({ type: "done", status: run.status as RunStatus, reason: dcp?.finishReason ?? undefined, ...(dcp?.capLimit !== undefined && dcp?.capLimit !== null ? { limit: dcp.capLimit } : {}) });
           return;
         }
         await sleep(STREAM_TAP_POLL_MS);
@@ -676,7 +738,17 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     const activeRun = open
       ? { id: open.id, status: open.status, mode: open.mode, ...runLiveness(open), approvals: await pendingApprovals(c.get("database"), open.id, registry, requestLocale(c)), lastSeq: await lastSeq(c, open.id) }
       : null;
+    // No unfinished run: the latest turn may still have stopped at a cap, which the page offers to continue.
+    let latestRun: { id: string; status: string; finishReason: string | null; capLimit: number | null; continuable: boolean; error: string | null } | null = null;
+    if (!open) {
+      const [lr] = await db.select().from(runs).where(eq(runs.conversationId, id)).orderBy(desc(runs.createdAt)).limit(1);
+      if (lr) {
+        const lcp = lr.checkpoint as Checkpoint | null;
+        latestRun = { id: lr.id, status: lr.status, finishReason: lcp?.finishReason ?? null, capLimit: lcp?.capLimit ?? null, continuable: await capContinuable(c, lr), error: lr.error ?? null };
+      }
+    }
     return c.json({
+      latestRun,
       conversation: { id: conv.id, title: conv.title, projectId: conv.projectId, activeLeafId: conv.activeLeafId, permissionMode: conv.permissionMode, modelId: conv.modelId },
       messages: rows.map(toMessageDTO),
       activeRun,
