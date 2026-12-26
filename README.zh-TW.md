@@ -78,6 +78,9 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 
 - 相容 Agent Skills 格式（資料夾＋`SKILL.md` YAML 前置資料），存在物件儲存。
 - 漸進揭露：系統提示只放名稱與描述，模型需要時才以 `skill_load` 讀取完整內容與附檔。
+- 啟用中的 Skill：以 `skill_load` 載入的 Skill 在該對話其餘部分都保持啟用，每一步都把完整的 `SKILL.md` 放進系統提示（「Active Skills」）作為必須遵守的指示，包括其中的關卡（提問、腦力激盪、用 `todo` 寫計畫、等待核准），因此對話壓縮後、之後的執行也不會遺失；全部權限模式也不會跳過 Skill 的步驟。停用的 Skill 與專案不允許的 Skill 不會放入；放入的文字上限 40,000 字元（先放一律載入的 Skill，再放最新載入的）。
+- **一律載入**：設定 → Skills 每個 Skill 的開關，開啟後該 Skill 從第一則訊息起在每個對話中都是啟用狀態。建議用於訂定基本規則的 Skill，例如 [obra/superpowers](https://github.com/obra/superpowers) 的 `using-superpowers`。
+- 為其他 agent（例如 Claude Code）寫的 Skill 也能用：提示會把它們提到的工具對應到 EdgeMind 的工具（Skill 工具／`superpowers:x` → `skill_load`、TodoWrite → `todo`、Task → `subagent`、AskUserQuestion → `ask_user`），`skill_load` 也接受帶命名空間的名稱（`plugin:name` → `name`）。
 - 上傳 zip、線上編輯（檔案樹）、從 GitHub 網址匯入、匯出 zip，模型也能在權限允許下自行建立 Skill。
 - 內建 Skills（所有介面語言都是英文）：`e2b-sandbox`（E2B 雲端沙盒）、`vercel-sandbox`（Vercel Sandbox）、`self-hosted-runner`（自架 Piston／Judge0）。
 

@@ -244,5 +244,13 @@ export const MIGRATIONS: { tag: string; hash: string; statements: string[] }[] =
    "ALTER TABLE \"agents\" ADD COLUMN \"remote_protocol\" text;",
    "-- remote agents saved before this column: the ones with an A2A interface use A2A, every other one was created against the EdgeMind Agent API\nUPDATE \"agents\" SET \"remote_protocol\" = CASE WHEN \"a2a_interface\" IS NOT NULL THEN 'a2a' ELSE 'edgemind' END WHERE \"kind\" = 'remote' AND \"remote_protocol\" IS NULL;"
   ]
+ },
+ {
+  "tag": "0015_active_skills",
+  "hash": "5f86a27e6d909a10078021e1265a7ccaa713b3febec6ffbb0252ebb6a9b676cb",
+  "statements": [
+   "ALTER TABLE \"conversations\" ADD COLUMN \"active_skills\" jsonb;",
+   "ALTER TABLE \"skills\" ADD COLUMN \"always_load\" boolean DEFAULT false NOT NULL;"
+  ]
  }
 ];

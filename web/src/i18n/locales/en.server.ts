@@ -172,6 +172,7 @@ export const textTranslations: Record<string, string> = {
   "config 格式錯誤": "config is malformed",
   "優先順序必須是 0–100000 的整數": "Priority must be an integer from 0 to 100000",
   "enabled 必須是布林值": "enabled must be a boolean",
+  "alwaysLoad 必須是布林值": "alwaysLoad must be a boolean",
   "此供應商需要填寫 Base URL": "This provider needs a Base URL",
   "找不到供應商": "Provider not found",
   "models 必須是陣列（最多 500 筆）": "models must be an array (at most 500)",

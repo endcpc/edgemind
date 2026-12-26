@@ -73,6 +73,7 @@ EdgeMind 在開發環境中以真實 Postgres + pgvector 與模擬的供應商�
 - [ ] 🟡 上傳 zip、線上編輯、匯出 zip。
 - [ ] 🟡 從 GitHub 匯入（公開 repo；有 Token 時私有 repo）。很大的 repo 可能被 GitHub 的 trees API 截斷，請改指向子資料夾；含 `/` 的分支名稱不支援。
 - [ ] 🟡 內建 Skills `e2b-sandbox`、`vercel-sandbox`、`self-hosted-runner` 在第一次聊天後出現在 Skills 清單。
+- [ ] 🟡 **真實模型是否遵守 Skill**（只用 mock LLM 測過）：從 GitHub 匯入 obra/superpowers 的 `skills` 資料夾，把 `using-superpowers` 設為「一律載入」，要求「幫我做一個待辦清單 app」：模型應先載入 `brainstorming`、一次問一個問題、提出設計並等你同意，再載入 `writing-plans` 用 `todo` 寫計畫，而不是直接開始寫程式（全部權限模式也一樣）。
 
 ## 8. MCP
 

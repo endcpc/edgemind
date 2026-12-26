@@ -478,6 +478,7 @@ const zhTW = {
   "skills.aSkillCanHaveAt": "一個 Skill 最多 {n} 個檔案",
   "skills.aSkillFolderMustContain": "Skill 資料夾必須包含 SKILL.md",
   "skills.aSkillNamedAlreadyExists": "已經有名為「{name}」的 Skill",
+  "skills.alwaysLoadMustBeABoolean": "alwaysLoad 必須是布林值",
   "skills.atMostSkillsCanBe": "一次最多匯入 {n} 個 Skills",
   "skills.cantExtractTheZip": "無法解壓縮 zip：{e}",
   "skills.cantParseThisGithubUrl": "無法解析這個 GitHub 網址",

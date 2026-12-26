@@ -27,7 +27,7 @@ function reportImport(r: SkillImportResult) {
   if (!r.imported.length && !r.skipped.length) toast.error(t("skills.noSkillsWereImported"));
 }
 
-/** Settings → Skills: list, enable, create in the editor, zip upload, GitHub import, export, delete. */
+/** Settings → Skills: list, enable, always load, create in the editor, zip upload, GitHub import, export, delete. */
 export function SkillsSection() {
   const [skills, setSkills] = useState<SkillDTO[] | null>(null);
   const [editing, setEditing] = useState<string | "new" | null>(null);
@@ -56,9 +56,9 @@ export function SkillsSection() {
     }
   }
 
-  async function toggle(s: SkillDTO, enabled: boolean) {
+  async function toggle(s: SkillDTO, patch: { enabled?: boolean; alwaysLoad?: boolean }) {
     try {
-      const r = await api<SkillDTO>(`/skills/${s.id}`, { method: "PATCH", body: { enabled } });
+      const r = await api<SkillDTO>(`/skills/${s.id}`, { method: "PATCH", body: patch });
       setSkills((xs) => xs?.map((x) => (x.id === r.id ? r : x)) ?? null);
     } catch (e) {
       toast.error((e as Error).message);
@@ -100,7 +100,7 @@ export function SkillsSection() {
           <div className="divide-y rounded-md border">
             {skills.map((s) => (
               <div key={s.id} className="flex items-start gap-3 p-3">
-                <Switch checked={s.enabled} onCheckedChange={(v) => toggle(s, v)} aria-label={t("common.enabled")} />
+                <Switch checked={s.enabled} onCheckedChange={(v) => toggle(s, { enabled: v })} aria-label={t("common.enabled")} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-medium">{s.name}</span>
@@ -110,6 +110,10 @@ export function SkillsSection() {
                   <p className="line-clamp-2 text-xs text-muted-foreground">{s.description}</p>
                   {s.sourceUrl && <a href={s.sourceUrl} target="_blank" rel="noreferrer" className="text-xs text-primary underline-offset-2 hover:underline">{s.sourceUrl}</a>}
                 </div>
+                <label className="flex shrink-0 items-center gap-1.5 self-center text-xs text-muted-foreground" title={t("skills.alwaysLoadHint")}>
+                  <Switch checked={s.alwaysLoad} disabled={!s.enabled} onCheckedChange={(v) => toggle(s, { alwaysLoad: v })} aria-label={t("skills.alwaysLoad")} />
+                  {t("skills.alwaysLoad")}
+                </label>
                 <div className="flex shrink-0 gap-1">
                   <Button size="icon" variant="ghost" title={t("common.edit")} onClick={() => setEditing(s.id)}><Pencil /></Button>
                   <Button size="icon" variant="ghost" title={t("skills.exportZip")} asChild><a href={`/api/skills/${s.id}/export`} download><Download /></a></Button>
@@ -388,7 +392,7 @@ export function ProjectSkills({ p, onSaved }: { p: ProjectDTO; onSaved(p: Projec
                     save([...next]);
                   }} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2"><span className="font-mono text-[13px]">{s.name}</span>{!s.enabled && <Badge variant="outline">{t("common.disabled")}</Badge>}</div>
+                  <div className="flex items-center gap-2"><span className="font-mono text-[13px]">{s.name}</span>{!s.enabled && <Badge variant="outline">{t("common.disabled")}</Badge>}{s.enabled && s.alwaysLoad && <Badge variant="secondary">{t("skills.alwaysLoad")}</Badge>}</div>
                   <div className="line-clamp-2 text-xs text-muted-foreground">{s.description}</div>
                 </div>
               </label>

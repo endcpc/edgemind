@@ -620,7 +620,7 @@ async function segmentBody(
     }
 
     // ---------- 3. model step ----------
-    let ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale });
+    let ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage });
     const tools = registry.defs((t) => toolAvailable(t) && (mode === "plan" ? t.risk === "read" : true), locale);
     // Compaction (M10): summarize older turns when the prompt nears the model's context window.
     {
@@ -634,7 +634,7 @@ async function segmentBody(
           const r = await maybeCompact(db, conversationId, cp.leafId, model, { systemTokens: fixed + slack, signal: workSignal, helper, locale });
           if (r.compacted) {
             await appendStep(db, runId, "compacted", { summarizedMessages: r.summarizedMessages });
-            ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale });
+            ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage });
           }
         } catch (e) {
           if (workSignal.aborted) return stopSignal.aborted ? finalizeStopped() : pause("deadline");

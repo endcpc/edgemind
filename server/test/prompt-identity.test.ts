@@ -41,13 +41,20 @@ const skillDesc = (md: string) => String(parseSkillMd(md).frontmatter.descriptio
 const LEGACY_SKILL_MD: Record<string, string> = { "e2b-sandbox": LEGACY_ZH_E2B_SKILL_MD, "self-hosted-runner": LEGACY_ZH_RUNNER_SKILL_MD, "vercel-sandbox": LEGACY_ZH_VERCEL_SKILL_MD };
 
 /**
+ * main's zh-TW skills intro. 2026-12-25: the English intro intentionally grew (check Skills before replying, loaded
+ * Skills stay active, and how to map tool names used by Skills written for other agents such as Claude Code), and the
+ * zh-TW catalog entry was updated with it — so main's text is kept here, like MAIN_ZH_REPLY_LINE below.
+ */
+const MAIN_ZH_SKILL_INTRO = "任務符合下列某個 Skill 的描述時，先用 skill_load 載入它的完整指示再執行；不相關時不要載入。\n";
+
+/**
  * main's zh-TW system prompt with its skill text turned into the English skill text this version sends in every
  * locale: the "# 可用的 Skills" heading + intro, and each built-in's "- name：zh description" line. JSON in, JSON out.
  */
 function skillTextToEnglish(json: string): string {
   const j = (x: string) => JSON.stringify(x).slice(1, -1);
   const pairs: [string, string][] = [
-    [head(promptsZhTW["prompt.agent.context.availableSkills"], "skills") + head(promptsZhTW["prompt.tools.skills.whenTheTaskMatchesThe"], "lines"),
+    [head(promptsZhTW["prompt.agent.context.availableSkills"], "skills") + MAIN_ZH_SKILL_INTRO,
       head(promptsEn["prompt.agent.context.availableSkills"], "skills") + head(promptsEn["prompt.tools.skills.whenTheTaskMatchesThe"], "lines")],
     ...BUILTIN_SKILLS.map((b): [string, string] => [`- ${b.name}：${skillDesc(LEGACY_SKILL_MD[b.name])}`, `- ${b.name}: ${skillDesc(b.files["SKILL.md"])}`]),
   ];

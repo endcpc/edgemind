@@ -1,9 +1,11 @@
 /**
- * Context assembly (PLAN §4.1): system prompt → project instructions → enabled skills list (M8) →
- * recalled memories (M10) → conversation history along the active branch (compaction in M10).
+ * Context assembly (PLAN §4.1): system prompt → project instructions → enabled skills list (M8) → active skills
+ * (loaded / always-load SKILL.md, re-injected every step) → recalled memories (M10) → conversation history along the
+ * active branch (compaction in M10).
  */
 import { attachedCollections } from "../rag/kb";
-import { skillsSection as defaultSkillsSection } from "../tools/skills";
+import { activeSkillsSection as defaultActiveSkillsSection, skillsSection as defaultSkillsSection } from "../tools/skills";
+import type { FileStore } from "../storage/files";
 import { secretsSection } from "../secrets";
 import { asc, eq } from "drizzle-orm";
 import type { Message } from "../../../shared/src/index";
@@ -26,6 +28,8 @@ export const defaultSystemPrompt = (locale: Locale = DEFAULT_LOCALE): string =>
 export interface ContextHooks {
   /** M8: names + descriptions of enabled skills (progressive disclosure). */
   skillsSection?(input: { conversationId: string; projectId: string | null; locale?: Locale }): Promise<string>;
+  /** Full SKILL.md of the conversation's active skills ("# Active Skills" section, heading included). */
+  activeSkillsSection?(input: { conversationId: string; projectId: string | null }): Promise<string>;
   /** M10: semantically recalled memories for the latest user turn. */
   memoriesSection?(input: { conversationId: string; projectId: string | null; query: string; locale?: Locale }): Promise<string>;
 }
@@ -35,6 +39,8 @@ export interface ContextOptions {
   httpUnavailable?: string | null;
   /** Language of the injected sections (the run's locale; absent = zh-TW). User / project text is never translated. */
   locale?: Locale;
+  /** Skill storage: needed to inject the active skills' SKILL.md (absent = no active-skills section). */
+  storage?: FileStore;
 }
 
 export type MessageRow = typeof messages.$inferSelect;
@@ -94,6 +100,11 @@ export async function assembleContext(database: Database, conversationId: string
     ? await hooks.skillsSection({ conversationId, projectId, ...(locale ? { locale } : {}) })
     : await defaultSkillsSection(database, projectId, locale).catch(() => "");
   if (skills.trim()) sections.push(pt(SKILL_LOCALE, "prompt.agent.context.availableSkills", { skills: skills.trim() })); // skill text: always English
+  // Active skills: binding instructions, rebuilt from the conversation's list on every step (survive compaction).
+  const active = hooks.activeSkillsSection
+    ? await hooks.activeSkillsSection({ conversationId, projectId })
+    : await defaultActiveSkillsSection(database, opts.storage?.s3, conversationId, projectId).catch(() => "");
+  if (active.trim()) sections.push(active.trim());
 
   const vault = await secretsSection(database, { httpUnavailable: opts.httpUnavailable, locale }).catch(() => "");
   if (vault) sections.push(pt(locale, "prompt.agent.context.secrets", { vault }));

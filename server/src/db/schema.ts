@@ -143,6 +143,11 @@ export const conversations = pgTable("conversations", {
   /** The model's own task list (todo tool). */
   todos: jsonb("todos").$type<{ content: string; status: string }[]>(),
   /**
+   * Skills loaded with skill_load in this conversation (oldest first): their SKILL.md is injected into the system prompt
+   * on every step ("# Active Skills"), so it survives compaction and later runs. Keyed by skill id (renames follow).
+   */
+  activeSkills: jsonb("active_skills").$type<{ id: string; name: string; at: string }[]>(),
+  /**
    * Who opened it: null = the owner (chat, schedule), `console-task` = 主控臺 task dispatch (listed normally),
    * `console-group` = an agent's private thread for a group chat (hidden from conversation lists).
    */
@@ -342,6 +347,8 @@ export const skills = pgTable("skills", {
   source: text("source").notNull().default("upload"), // upload | editor | github | model
   sourceUrl: text("source_url"),
   enabled: boolean("enabled").notNull().default(true),
+  /** Always load: active in every conversation from the first turn (subject to project restrictions). */
+  alwaysLoad: boolean("always_load").notNull().default(false),
   /** Manifest of the skill folder on S3 (`{s3Prefix}{path}`), SKILL.md included. */
   files: jsonb("files").$type<{ path: string; size: number; mime: string }[]>().notNull().default([]),
   /** Parsed SKILL.md front matter. */

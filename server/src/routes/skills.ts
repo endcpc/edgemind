@@ -5,7 +5,7 @@
  *   POST   /api/skills/upload?overwrite=1      raw zip body (application/zip, ≤ 6 MB) — one or many skill folders
  *   POST   /api/skills/import                  { url, overwrite? } GitHub import
  *   GET    /api/skills/:id                     detail incl. SKILL.md text + parsed front matter
- *   PATCH  /api/skills/:id                     { enabled }
+ *   PATCH  /api/skills/:id                     { enabled?, alwaysLoad? }
  *   DELETE /api/skills/:id
  *   GET    /api/skills/:id/file?path=          raw file
  *   PUT    /api/skills/:id/file                { path, content }  text write (SKILL.md re-validated)
@@ -131,8 +131,13 @@ export function mountSkills(app: Hono<HonoEnv>, deps: AppDeps) {
     const { store, r } = await load(c);
     if (!r) return c.json({ error: "not_found" }, 404);
     const body = await c.req.json().catch(() => null);
-    if (typeof body?.enabled !== "boolean") throw new BadInput(lmsg("common.enabledMustBeABoolean"));
-    const [row] = await store.database.db.update(skills).set({ enabled: body.enabled, updatedAt: new Date() }).where(eq(skills.id, r.id)).returning();
+    const hasAlways = body?.alwaysLoad !== undefined;
+    if (hasAlways && typeof body.alwaysLoad !== "boolean") throw new BadInput(lmsg("skills.alwaysLoadMustBeABoolean"));
+    if ((body?.enabled !== undefined || !hasAlways) && typeof body?.enabled !== "boolean") throw new BadInput(lmsg("common.enabledMustBeABoolean"));
+    const patch: Partial<typeof skills.$inferInsert> = { updatedAt: new Date() };
+    if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
+    if (hasAlways) patch.alwaysLoad = body.alwaysLoad;
+    const [row] = await store.database.db.update(skills).set(patch).where(eq(skills.id, r.id)).returning();
     return c.json(dto(row));
   });
 

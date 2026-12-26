@@ -78,6 +78,9 @@ EdgeMind is a **single-user, self-hosted, serverless** AI agent workspace that f
 
 - Compatible with the Agent Skills format (a folder + `SKILL.md` with YAML front matter), stored in object storage.
 - Progressive disclosure: the system prompt carries only names and descriptions; the model loads the full text and files with `skill_load` when it needs them.
+- Active Skills: a Skill loaded with `skill_load` stays active for the rest of the conversation. Its full `SKILL.md` is sent in the system prompt (“Active Skills”) on every step as binding instructions, including its gates (asking questions, brainstorming, a plan with `todo`, waiting for approval), so it survives compaction and later runs; full-access mode never skips a Skill's steps. Disabled Skills and Skills a project doesn't allow are left out; the injected text is capped at 40,000 characters (always-load Skills first, then the newest loaded).
+- **Always load**: a per-Skill switch in Settings → Skills that makes the Skill active in every conversation from the first message. Recommended for Skills that set ground rules, e.g. `using-superpowers` from [obra/superpowers](https://github.com/obra/superpowers).
+- Skills written for other agents (e.g. Claude Code) work: the prompt maps their tool names to EdgeMind's (Skill tool / `superpowers:x` → `skill_load`, TodoWrite → `todo`, Task → `subagent`, AskUserQuestion → `ask_user`), and `skill_load` accepts namespaced names (`plugin:name` → `name`).
 - Upload a zip, edit online (file tree), import from a GitHub URL, export as zip; the model can create Skills itself when permissions allow.
 - Built-in Skills (English for every UI language): `e2b-sandbox` (E2B cloud sandbox), `vercel-sandbox` (Vercel Sandbox), `self-hosted-runner` (self-hosted Piston / Judge0).
 

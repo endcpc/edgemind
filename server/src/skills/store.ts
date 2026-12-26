@@ -30,7 +30,7 @@ const dec = new TextDecoder();
 
 export function toSkillDTO(r: SkillRow): SkillDTO {
   return {
-    id: r.id, name: r.name, description: r.description, source: r.source as SkillSource, sourceUrl: r.sourceUrl, enabled: r.enabled,
+    id: r.id, name: r.name, description: r.description, source: r.source as SkillSource, sourceUrl: r.sourceUrl, enabled: r.enabled, alwaysLoad: r.alwaysLoad,
     files: r.files ?? [], createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(),
   };
 }

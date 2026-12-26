@@ -44,6 +44,8 @@ export interface ToolContext {
   deadline?: number;
   /** Language of the run's model-facing text (tool results / notes); absent = zh-TW. See docs/i18n.md. */
   locale?: Locale;
+  /** Set for tools a sub-agent calls: its isolated context must not change the conversation (e.g. activate a skill). */
+  subagent?: boolean;
 }
 
 /** Thrown by a tool that cannot finish before the segment deadline: the loop pauses and runs it in the next segment. */

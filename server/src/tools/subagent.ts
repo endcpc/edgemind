@@ -62,7 +62,7 @@ export const subagentTool: Tool = {
         let result: unknown, isError = false;
         if (!tool || !allowed(tool)) { result = pt(ctx.locale, "prompt.tools.subagent.theSubAgentMayNot", { name: c.name }); isError = true; }
         else {
-          try { result = await tool.execute(c.args, { ...ctx, callId: `${ctx.callId}:${c.id}` }); }
+          try { result = await tool.execute(c.args, { ...ctx, callId: `${ctx.callId}:${c.id}`, subagent: true }); }
           catch (e) {
             if (e instanceof ToolDeferred) throw e;
             if (ctx.signal.aborted) throw new ToolDeferred();
