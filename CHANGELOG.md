@@ -2,6 +2,7 @@
 
 ## 未發布
 
+- **安全更新（npm audit）**：`dompurify` 3.4.17 → 3.5.2（mermaid 帶入，GHSA-qm7q-q8h9-jg8q、GHSA-hrxw-jjj6-2g2j）、`cross-spawn` 7.0.6 → 7.1.2（僅影響 Windows）、`css-what` 8.0.0 → 8.1.0、`domutils` → 4.1.2 與 `htmlparser2` 10.1.0 → 12.0.0（linkedom 帶入，伺服器端 HTML 解析；以 overrides 指定）、`katex` 統一為 0.19.2（rehype-katex、remark-math、mermaid 原本各帶 0.16／0.18，以 overrides 指定）。剩下 `esbuild` ≤0.24.2 只在 `drizzle-kit`（開發用的遷移產生器）裡，只影響本機開發伺服器，不進正式版。
 - **English 模式下模型仍回中文**：英文系統提示原本只寫「用與使用者相同的語言回答」，模型會被中文的記憶、對話摘要、專案指示、Skill 或較早的中文訊息帶回中文。改為：以使用者「最新一則訊息」的語言回答，注入的內容與較早訊息的語言一律不影響；最新訊息沒有明確語言（只有程式碼、連結或數字）時用英文。正體中文的提示不變。新增 `server/test/reply-language.test.ts`。
 - **安全更新**：`pdfjs-dist` 5.7.284 → 6.5.438（GHSA-hq66-cqwq-w95j／CVE-2026-16633：檢視器在開啟惡意 PDF 時可執行其中的 JavaScript，6.2.108 修正）。EdgeMind 只用它在瀏覽器抽取知識庫 PDF 的文字，不載入註解層與腳本沙盒；v6 改以 loading task 釋放文件。新增 e2e `kb-pdf.spec.ts`：真實瀏覽器內抽取文字，且帶 OpenAction JavaScript 的 PDF 不會執行。
 - **安全更新**：`hono` 4.13.18 → 4.13.27（GHSA-4g8q-x826-x59j、GHSA-35wx-x9pq-979x、GHSA-j3r2-rrfw-mq2r、GHSA-w7f3-43qv-6mx9、GHSA-wc4m-2pcm-27j4 等，2026-12-14 發布）；`@hono/node-server` 2.1.8 → 2.1.13（GHSA-fc93-c74h-77mv：回應串流出錯時 500 回應本文不再帶錯誤訊息，影響常駐 Node 與 Vercel 部署）。
