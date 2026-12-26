@@ -187,6 +187,7 @@ export const codeRunTool: Tool = {
     required: ["language", "code"],
   },
   clientSide: (args) => args?.language === "python",
+  planGate: () => true,
   // Files a script writes are saved into the project by code_run itself (javascript: savedFiles / deletedFiles; python:
   // files, uploaded by the browser). Only files it could not save (notSaved) are left outside the project.
   fileSync: (_args, result: any) => {

@@ -1,6 +1,7 @@
 /** Typed access to the key/value `settings` table (non-secret values). */
 import { eq } from "drizzle-orm";
-import type { AgentSettingsDTO, FullModeCaps } from "../../../shared/src/index";
+import type { AgentSettingsDTO, FullModeCaps, GuardSettings, TaskPlanning } from "../../../shared/src/index";
+import { DEFAULT_GUARDS, DEFAULT_TASK_PLANNING, TASK_PLANNING_MODES } from "../../../shared/src/index";
 import type { Database } from "../db/client";
 import { settings } from "../db/schema";
 
@@ -41,6 +42,31 @@ export async function getFullModeCaps(database: Database): Promise<FullModeCaps>
  */
 export async function getProjectFileSync(database: Database): Promise<boolean> {
   return (await getSetting(database, "project_file_sync")) !== false;
+}
+
+export const isTaskPlanning = (v: unknown): v is TaskPlanning => typeof v === "string" && (TASK_PLANNING_MODES as readonly string[]).includes(v);
+
+/** Global task planning setting (`task_planning`, default auto). */
+export async function getTaskPlanning(database: Database): Promise<TaskPlanning> {
+  const v = await getSetting(database, "task_planning");
+  return isTaskPlanning(v) ? v : DEFAULT_TASK_PLANNING;
+}
+
+/** Plan approval (`plan_approval`, default off). */
+export async function getPlanApproval(database: Database): Promise<boolean> {
+  return (await getSetting(database, "plan_approval")) === true;
+}
+
+/** The four guards (`guards`, each default on); unknown / malformed keys read as their default. */
+export function normalizeGuards(v: unknown): GuardSettings {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const out = { ...DEFAULT_GUARDS };
+  for (const k of Object.keys(DEFAULT_GUARDS) as (keyof GuardSettings)[]) if (typeof o[k] === "boolean") out[k] = o[k] as boolean;
+  return out;
+}
+
+export async function getGuards(database: Database): Promise<GuardSettings> {
+  return normalizeGuards(await getSetting(database, "guards"));
 }
 
 export type ModelPrices = AgentSettingsDTO["modelPrices"];

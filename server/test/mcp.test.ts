@@ -9,7 +9,7 @@ import { McpMock } from "./mcp-mock";
 import { S3Mock } from "./s3-mock";
 
 const s3 = new S3Mock();
-const h = new Harness({ deps: { s3Fetch: s3.fetch } });
+const h = new Harness({ guardsOff: true, deps: { s3Fetch: s3.fetch } });
 
 const toolMsgs = (body: any) => {
   const out: any[] = [];

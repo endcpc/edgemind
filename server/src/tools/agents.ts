@@ -69,6 +69,7 @@ export const agentDelegateTool: Tool = {
   },
   risk: "write",
   nonIdempotent: true,
+  planGate: () => true,
   async execute(args, ctx) {
     const list = Array.isArray(args?.tasks) ? args.tasks : [];
     if (!list.length) throw new LocalizedError(lmsg("prompt.tools.agents.tasksCanTBeEmpty"));

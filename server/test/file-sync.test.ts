@@ -22,7 +22,7 @@ import { McpMock } from "./mcp-mock";
 import { S3Mock } from "./s3-mock";
 
 const s3 = new S3Mock();
-const h = new Harness({ deps: { s3Fetch: s3.fetch } });
+const h = new Harness({ guardsOff: true, deps: { s3Fetch: s3.fetch } });
 const mcp = new McpMock("https://sbx.test");
 mcp.tools = [
   { name: "write_file", description: "write a file in the sandbox", handler: () => ({ content: [{ type: "text", text: "written" }] }) },

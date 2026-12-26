@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Copy, FileText, Pencil, RefreshCw } from "lucide-react";
-import { RUN_NOTICE_FILE_SYNC, type Part, type PendingApprovalDTO, type StoredMessageDTO, type ToolInfoDTO, type ApprovalDecision } from "@edgemind/shared";
+import { RUN_NOTICE_FILE_SYNC, RUN_NOTICE_RUN_CHECK, RUN_NOTICE_RUN_SUMMARY, type Part, type RunCheckDetail, type PendingApprovalDTO, type StoredMessageDTO, type ToolInfoDTO, type ApprovalDecision } from "@edgemind/shared";
 import { Button } from "@/components/ui/button";
 import { ApprovalCard, Markdown, Reasoning, ToolCard, type ToolState, type WaitingKind } from "./Parts";
+import { PlanReviewCard, TodoToolCard } from "./Todos";
 import type { Tree, Turn } from "@/lib/tree";
 import { isRunNotice, siblingsOf } from "@/lib/tree";
 import { t } from "@/i18n";
@@ -12,6 +13,30 @@ const noticeKind = (m: StoredMessageDTO): string | undefined => {
   for (const p of m.parts) if (p.type === "text" && p.notice) return p.notice;
   return undefined;
 };
+
+const noticeCheck = (m: StoredMessageDTO): RunCheckDetail => {
+  for (const p of m.parts) if (p.type === "text" && p.check) return p.check;
+  return {};
+};
+
+/** A run notice in the reader's language (the model got its English text). */
+function RunNotice({ m }: { m: StoredMessageDTO }) {
+  const kind = noticeKind(m);
+  const c = noticeCheck(m);
+  const lines = [
+    c.openItems?.length ? t("messages.runCheckOpenItems", { items: c.openItems.join(" · ") }) : null,
+    c.unverified?.length ? t("messages.runCheckUnverified", { files: c.unverified.join(", ") }) : null,
+    c.external?.length ? t("messages.runCheckExternal", { tools: c.external.join(", ") }) : null,
+  ].filter((x): x is string => !!x);
+  const title = kind === RUN_NOTICE_FILE_SYNC ? t("messages.fileSyncNotice") : kind === RUN_NOTICE_RUN_CHECK ? t("messages.runCheckNotice") : kind === RUN_NOTICE_RUN_SUMMARY ? t("messages.runSummaryNotice") : t("messages.systemNotice");
+  const summary = kind === RUN_NOTICE_RUN_SUMMARY;
+  return (
+    <div role="note" data-notice={kind} className={summary ? "my-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-2 text-xs text-amber-800 dark:text-amber-300" : "my-2 rounded-lg border border-sky-500/40 bg-sky-500/5 p-2 text-xs text-sky-800 dark:text-sky-300"}>
+      <div>{title}</div>
+      {kind !== RUN_NOTICE_FILE_SYNC && lines.length > 0 && <ul className="mt-1 list-disc pl-4">{lines.map((l) => <li key={l}>{l}</li>)}</ul>}
+    </div>
+  );
+}
 
 export interface LiveCall {
   id: string;
@@ -129,6 +154,8 @@ export function AssistantTurn(props: {
   onDecide(a: PendingApprovalDTO, d: ApprovalDecision): Promise<void>;
   onAnswer(a: PendingApprovalDTO, answer: string): Promise<void>;
   onStartClient(a: PendingApprovalDTO, force: boolean): void;
+  /** Plan review: approve (no text) or describe changes. */
+  onPlan(a: PendingApprovalDTO, changes?: string): Promise<void>;
 }) {
   const { turn, live } = props;
   const riskOf = (name: string) => props.tools.find((t) => t.name === name)?.risk ?? "unknown";
@@ -156,14 +183,16 @@ export function AssistantTurn(props: {
     <div className="group text-sm">
       {turn.replies.map((m) =>
         isRunNotice(m) ? (
-          <div key={m.id} role="note" data-notice={noticeKind(m)} className="my-2 rounded-lg border border-sky-500/40 bg-sky-500/5 p-2 text-xs text-sky-800 dark:text-sky-300">
-            {noticeKind(m) === RUN_NOTICE_FILE_SYNC ? t("messages.fileSyncNotice") : t("messages.systemNotice")}
-          </div>
+          <RunNotice key={m.id} m={m} />
         ) : m.role !== "assistant" ? null : (
           <div key={m.id}>
             {m.parts.map((p, i) => {
               if (p.type === "reasoning") return <Reasoning key={i} text={p.text} redacted={!!p.redacted && !p.text} />;
               if (p.type === "text") return p.text ? <Markdown key={i} text={p.text} /> : null;
+              if (p.type === "tool_call" && p.name === "todo") {
+                const st = callState(p.id);
+                return <TodoToolCard key={i} args={p.args} result={results.get(p.id)?.result} isError={results.get(p.id)?.isError} waiting={st === "waiting"} interrupted={st === "interrupted" || st === "paused"} />;
+              }
               if (p.type === "tool_call") return <ToolCard key={i} name={p.name} args={p.args} result={results.get(p.id)?.result} state={callState(p.id)} waitingKind={waiting.get(p.id)} risk={riskOf(p.name)} />;
               if (p.type === "image") return <img key={i} src={p.data ? `data:${p.mime};base64,${p.data}` : p.url} alt="" className="my-2 max-h-96 rounded-lg" />;
               return null;
@@ -180,10 +209,14 @@ export function AssistantTurn(props: {
           ) : null}
           {live.reasoning && <Reasoning text={live.reasoning} live={live.reasoningOpen} />}
           {live.text && <Markdown text={live.text} streaming />}
-          {live.calls.map((c) => (
+          {live.calls.map((c) => c.name === "todo" && c.ended ? (
+            <TodoToolCard key={c.id} args={c.args} result={results.get(c.id)?.result} isError={results.get(c.id)?.isError} waiting={callState(c.id) === "waiting"} />
+          ) : (
             <ToolCard key={c.id} name={c.name} args={c.args} argsText={c.ended ? undefined : c.argsText} result={results.get(c.id)?.result} state={c.ended ? callState(c.id) : "streaming"} waitingKind={waiting.get(c.id)} risk={riskOf(c.name)} />
           ))}
-          {live.approvals.map((a) => (
+          {live.approvals.map((a) => a.kind === "plan" ? (
+            <PlanReviewCard key={a.id} a={a} onApprove={() => props.onPlan(a)} onChanges={(text) => props.onPlan(a, text)} />
+          ) : (
             <ApprovalCard key={a.id} a={a} onDecide={(d) => props.onDecide(a, d)} onAnswer={(ans) => props.onAnswer(a, ans)} onStartClient={(force) => props.onStartClient(a, force)} />
           ))}
           {live.error && <div className="my-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-destructive">{live.error}</div>}

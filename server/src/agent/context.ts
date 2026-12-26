@@ -8,7 +8,7 @@ import { activeSkillsSection as defaultActiveSkillsSection, skillsSection as def
 import type { FileStore } from "../storage/files";
 import { secretsSection } from "../secrets";
 import { asc, eq } from "drizzle-orm";
-import type { Message } from "../../../shared/src/index";
+import { RUN_NOTICE_RUN_SUMMARY, type Message } from "../../../shared/src/index";
 import type { Database } from "../db/client";
 import { conversations, messages, projects, settings } from "../db/schema";
 import { DEFAULT_LOCALE, AGENT_RULES_LOCALE, localizeStatic, pt, pz, SKILL_LOCALE, SOURCE_LOCALE, type Locale } from "../i18n";
@@ -46,11 +46,17 @@ export interface ContextOptions {
    * them must be written back). The `project_file_sync` setting; absent = on.
    */
   projectFileSync?: boolean;
+  /** Task planning sections ("# Task planning" rule, "# Current plan"), already rendered (agent/guards.ts). */
+  planning?: string[];
 }
 
 /** A `system`-role message row the agent loop added mid-run (run notice, e.g. the file-sync check). */
 export const isRunNotice = (r: Pick<MessageRow, "role" | "parts">): boolean =>
   r.role === "system" && r.parts.some((p) => p.type === "text" && !!p.notice);
+
+/** The chat-only "left open" summary at the end of a run: a run notice that is never sent to the model. */
+export const isRunSummary = (r: Pick<MessageRow, "role" | "parts">): boolean =>
+  r.role === "system" && r.parts.some((p) => p.type === "text" && p.notice === RUN_NOTICE_RUN_SUMMARY);
 
 export type MessageRow = typeof messages.$inferSelect;
 
@@ -113,7 +119,7 @@ export async function assembleContext(database: Database, conversationId: string
   // middle of the history isn't portable (Anthropic / Gemini hoist it into the system prompt, so the conversation would
   // end on the assistant's turn). Other system rows are never sent.
   const history: Message[] = branch
-    .filter((r) => r.role !== "system" || isRunNotice(r))
+    .filter((r) => r.role !== "system" || (isRunNotice(r) && !isRunSummary(r)))
     .map((r) => (isRunNotice(r)
       ? { role: "user" as const, parts: r.parts.flatMap((p) => (p.type === "text" ? [{ type: "text" as const, text: p.text }] : [])) }
       : { role: r.role as Message["role"], parts: r.parts }));
@@ -138,6 +144,7 @@ export async function assembleContext(database: Database, conversationId: string
   if (memories.trim()) sections.push(pt(locale, "prompt.agent.context.relevantMemories", { memories: memories.trim() }));
 
   if (cutAt > 0 && conv?.summary?.trim()) sections.push(pt(locale, "prompt.agent.context.summaryOfTheEarlierConversation", { summary: conv.summary.trim() }));
+  for (const sec of opts.planning ?? []) if (sec.trim()) sections.push(sec);
 
   return { system: sections.join("\n\n"), messages: history, projectId, compactedMessages: cutAt };
 }

@@ -30,7 +30,12 @@ import {
 } from "./store";
 import { ToolDeferred, type FileSyncEffect, type Tool, type ToolContext, type ToolRegistry } from "./tools";
 import { resolveFilePart, type FileStore } from "../storage/files";
-import { RUN_NOTICE_FILE_SYNC, type Message, type Part } from "../../../shared/src/index";
+import { RUN_NOTICE_FILE_SYNC, RUN_NOTICE_RUN_CHECK, RUN_NOTICE_RUN_SUMMARY, type Message, type Part, type RunCheckDetail } from "../../../shared/src/index";
+import {
+  MAX_RUN_NOTICES, conversationTodos, failureBlockError, fileGuardError, hasOpen, heldCallError, loadGuardSettings, needsPlan, planApprovedResult,
+  planChangesResult, planGateError, planningSections, recordBatch, resolveRunGuards, runCheckText, runSummaryText, seenPaths, type RunCheck,
+} from "./guards";
+import { openTodos, readTodos, todoWrites } from "../tools/misc";
 import { DEFAULT_LOCALE, AGENT_RULES_LOCALE, LocalizedError, SOURCE_LOCALE, deploymentLocale, errorText, lmsg, localizeKnown, pt, type Locale } from "../i18n";
 
 export interface AgentEnv {
@@ -135,8 +140,8 @@ export async function pendingApprovals(database: Database, runId: string, regist
     toolName: r.toolName,
     args: r.args,
     risk: registry?.get(r.toolName)?.risk ?? mcp.get(r.toolName) ?? "unknown",
-    reason: r.kind === "question" ? pt(locale, "prompt.agent.loop.waitingForYourAnswer") : r.kind === "client" ? pt(locale, "prompt.agent.loop.waitingForTheBrowser") : pt(locale, "prompt.agent.loop.needsYourApproval"),
-    kind: r.kind === "question" ? ("question" as const) : r.kind === "client" ? ("client" as const) : ("approval" as const),
+    reason: r.kind === "question" ? pt(locale, "prompt.agent.loop.waitingForYourAnswer") : r.kind === "client" ? pt(locale, "prompt.agent.loop.waitingForTheBrowser") : r.kind === "plan" ? pt(locale, "prompt.agent.loop.waitingForPlanReview") : pt(locale, "prompt.agent.loop.needsYourApproval"),
+    kind: r.kind === "question" ? ("question" as const) : r.kind === "client" ? ("client" as const) : r.kind === "plan" ? ("plan" as const) : ("approval" as const),
   }));
 }
 
@@ -366,6 +371,16 @@ async function segmentBody(
   /** Project file-sync guard (setting `project_file_sync`, default on): system-prompt rule + one sync notice per run. */
   const fileSyncSetting = projectId ? await getProjectFileSync(db) : false;
   const fileSyncGuard = fileSyncSetting && mode !== "plan";
+  /** A tool the model can call in this run (offered, enabled, not denied by the permission mode or a rule). */
+  const usable = (name: string): boolean => {
+    const t = registry.get(name);
+    if (!t || !toolAvailable(t)) return false;
+    if (mode === "plan" && t.risk !== "read") return false;
+    return evaluate({ mode, toolName: t.name, risk: t.risk, targets: {}, policies, grants, locale }).decision !== "deny";
+  };
+  /** Task planning + guards for this run, after switching off what this run can't satisfy (agent/guards.ts). */
+  const guardCfg = resolveRunGuards(await loadGuardSettings(db, projectId), { mode, projectId, interactive: !!cp.interactive, usable });
+  const todoUsable = usable("todo");
 
   const audit = (toolName: string, decision: string, detail: Record<string, unknown>) =>
     db.db.insert(auditLogs).values({ action: "tool_call", runId, conversationId, toolName, decision, detail });
@@ -486,7 +501,27 @@ async function segmentBody(
           await finish(pt(locale, "prompt.agent.loop.theUserCancelledTheBrowser"), true, "client_cancelled");
         }
       };
-      for (const call of p.calls) {
+      const refused = new Set(p.refused ?? []);
+      const refuse = async (call: PendingTools["calls"][number], msg: string, reason: string) => {
+        setResult(call.id, msg, true);
+        refused.add(call.id);
+        await audit(call.name, "deny", { callId: call.id, args: call.args, reason, mode });
+        await appendStep(db, runId, "tool_result", { callId: call.id, name: call.name, isError: true, result: msg });
+        emit({ type: "tool-result", callId: call.id, name: call.name, result: msg, isError: true });
+      };
+      let seenCache: Promise<Set<string>> | null = null;
+      const seen = () => (seenCache ??= seenPaths(db, conversationId, cp.leafId));
+      /** An earlier run's plan with open items that this run hasn't confirmed (the plan gate asks to resend it). */
+      const earlierPlanOpen = !cp.guards?.planned && openTodos(await conversationTodos(db, conversationId)).length > 0;
+      /** The plan review was just answered with "describe changes": calls held for it are refused, not run. */
+      let reviewDenied = false;
+      const reviewInBatch = () => !!cp.guards?.reviewCallId && p.calls.some((c) => c.id === cp.guards?.reviewCallId);
+      const planDto = (row: typeof toolApprovals.$inferSelect): PendingApprovalDTO => ({
+        id: row.id, toolCallId: row.toolCallId, toolName: row.toolName, args: row.args, risk: "read", reason: pt(locale, "prompt.agent.loop.waitingForPlanReview"), kind: "plan",
+      });
+      // todo calls first: a plan written in this batch counts for the batch's other calls (and the review holds them)
+      const ordered = [...p.calls.filter((c) => c.name === "todo"), ...p.calls.filter((c) => c.name !== "todo")];
+      for (const call of ordered) {
         if (p.results[call.id]) continue;
         const found = registry.get(call.name);
         if (found && !toolAvailable(found)) {
@@ -510,6 +545,62 @@ async function segmentBody(
           emit({ type: "tool-result", callId: call.id, name: call.name, result: p.results[call.id].result, isError: true });
           continue;
         }
+        // ---- plan review (setting planApproval): the todo call whose result waits for the user's decision ----
+        if (tool.name === "todo" && cp.guards?.reviewCallId === call.id) {
+          const [rv] = await db.db.select().from(toolApprovals).where(and(eq(toolApprovals.runId, runId), eq(toolApprovals.toolCallId, call.id), eq(toolApprovals.kind, "plan"))).limit(1);
+          if (rv?.status === "pending") {
+            waiting.push(planDto(rv));
+            continue;
+          }
+          const g0 = cp.guards;
+          let result: unknown;
+          if (rv?.status === "approved") {
+            result = planApprovedResult(g0.reviewResult);
+            cp.guards = { ...g0, review: "approved", reviewCallId: undefined, reviewResult: undefined };
+          } else {
+            result = planChangesResult(g0.reviewResult, typeof rv?.answer === "string" ? rv.answer : "");
+            cp.guards = { ...g0, review: undefined, planned: false, reviewCallId: undefined, reviewResult: undefined };
+            reviewDenied = true;
+          }
+          setResult(call.id, result);
+          await audit(call.name, rv?.status === "approved" ? "plan_approved" : "plan_changes", { callId: call.id });
+          await appendStep(db, runId, "tool_result", { callId: call.id, name: call.name, isError: false, result });
+          emit({ type: "tool-result", callId: call.id, name: call.name, result });
+          continue;
+        }
+        // ---- todo runs inline (before the batch's other calls): it is never blocked, and a plan written here counts ----
+        if (tool.name === "todo") {
+          const g0 = evaluate({ mode, toolName: tool.name, risk: tool.risk, targets: registry.targetsOf(tool, call.args), policies, grants, locale });
+          if (g0.decision === "allow") {
+            let result: unknown;
+            let isError = false;
+            try {
+              result = await tool.execute(call.args, toolCtx(call.id));
+            } catch (e) {
+              result = pt(locale, "prompt.common.toolFailed", { error: errorText(locale, e) });
+              isError = true;
+            }
+            result = capResult(result, maxChars, locale);
+            if (!isError && todoWrites(call.args)) {
+              cp.guards = { ...cp.guards, planned: true };
+              if (guardCfg.approval && cp.guards.review !== "approved") {
+                const items = readTodos((result as { items?: unknown })?.items);
+                const [row] = await db.db.insert(toolApprovals).values({ runId, conversationId, toolCallId: call.id, toolName: call.name, args: { items }, kind: "plan" }).returning();
+                cp.guards = { ...cp.guards, review: "pending", reviewCallId: call.id, reviewResult: result };
+                await audit(call.name, "plan_review", { callId: call.id, args: call.args, mode });
+                await appendStep(db, runId, "approval", { approvalId: row.id, toolCallId: call.id, toolName: call.name, args: { items }, status: "pending", kind: "plan" });
+                waiting.push(planDto(row));
+                continue;
+              }
+            }
+            setResult(call.id, result, isError);
+            await audit(call.name, g0.source === "grant" ? "allow_grant" : "allow", { callId: call.id, args: call.args, isError, mode });
+            await appendStep(db, runId, "tool_result", { callId: call.id, name: call.name, isError, result });
+            emit({ type: "tool-result", callId: call.id, name: call.name, result, isError });
+            continue;
+          }
+          // ask / deny: the permission gate below handles it like any other call
+        }
         if (tool.interactive) {
           const [appr] = await db.db.select().from(toolApprovals).where(and(eq(toolApprovals.runId, runId), eq(toolApprovals.toolCallId, call.id))).limit(1);
           if (!appr) {
@@ -527,12 +618,37 @@ async function segmentBody(
           }
           continue;
         }
+        // ---- guards, in their fixed precedence order, all before the permission gate (agent/guards.ts) ----
+        if (needsPlan(guardCfg, tool, call.args)) {
+          if (reviewDenied) {
+            await refuse(call, heldCallError(), "plan_review_changes");
+            continue;
+          }
+          if (!cp.guards?.planned) {
+            await refuse(call, planGateError(call.name, earlierPlanOpen), "plan_gate");
+            continue;
+          }
+          if (cp.guards.review === "pending" && reviewInBatch()) continue; // held until the plan review is decided
+        }
+        {
+          const fe = await fileGuardError({ g: guardCfg, call, projectId, storage: env.storage, seen });
+          if (fe) {
+            await refuse(call, fe, "file_guard");
+            continue;
+          }
+          const fb = failureBlockError(guardCfg, cp.guards ?? {}, call);
+          if (fb) {
+            await refuse(call, fb, "repeated_failures");
+            continue;
+          }
+        }
         const g = evaluate({ mode, toolName: tool.name, risk: tool.risk, targets: registry.targetsOf(tool, call.args), policies, grants, locale });
         if (g.decision === "allow") {
           await allowRun(call, tool, g.source === "grant" ? "allow_grant" : "allow");
         } else if (g.decision === "deny") {
           const msg = pt(locale, "prompt.agent.loop.permissionDeniedFor", { name: call.name, reason: g.reason });
           setResult(call.id, msg, true);
+          refused.add(call.id);
           await audit(call.name, "deny", { callId: call.id, args: call.args, reason: g.reason, mode });
           await appendStep(db, runId, "tool_result", { callId: call.id, name: call.name, isError: true, result: msg });
           emit({ type: "tool-result", callId: call.id, name: call.name, result: msg, isError: true });
@@ -549,6 +665,7 @@ async function segmentBody(
           } else if (appr.status === "denied") {
             const msg = pt(locale, "prompt.agent.loop.theUserDeclinedToRun");
             setResult(call.id, msg, true);
+            refused.add(call.id);
             await audit(call.name, "denied", { callId: call.id, args: call.args });
             await appendStep(db, runId, "tool_result", { callId: call.id, name: call.name, isError: true, result: msg });
             emit({ type: "tool-result", callId: call.id, name: call.name, result: msg, isError: true });
@@ -557,6 +674,8 @@ async function segmentBody(
           }
         }
       }
+
+      p.refused = refused.size ? [...refused] : undefined;
 
       // Parallel execution of everything allowed.
       let deferred = false;
@@ -599,6 +718,10 @@ async function segmentBody(
       if (waiting.length) {
         const ok = await transition(db, runId, ["running"], { status: "waiting_approval", checkpoint: cp, stepCount });
         if (!ok) return finalizeStopped();
+        // Everything may have been answered while this batch was being prepared (e.g. a fast browser-side result): the
+        // decision then saw the run still `running` and couldn't resume it. Take the run back and go on instead of waiting.
+        const [open] = await db.db.select({ id: toolApprovals.id }).from(toolApprovals).where(and(eq(toolApprovals.runId, runId), eq(toolApprovals.status, "pending"))).limit(1);
+        if (!open && (await transition(db, runId, ["waiting_approval"], { status: "running" }))) continue;
         emit({ type: "approval-required", approvals: waiting });
         emit({ type: "done", status: "waiting_approval" });
         return { status: "waiting_approval" };
@@ -614,6 +737,7 @@ async function segmentBody(
       emit({ type: "message", message: dto });
       cp.leafId = row.id;
       if (fileSyncGuard) cp.fileSync = trackFileSync(cp.fileSync, p, registry);
+      cp.guards = recordBatch(cp.guards ?? {}, p, registry, new Set(p.refused ?? []));
       cp.pending = undefined;
       await saveCp();
       progressed = true;
@@ -655,7 +779,8 @@ async function segmentBody(
     }
 
     // ---------- 3. model step ----------
-    let ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage, projectFileSync: fileSyncSetting });
+    const planning = planningSections(guardCfg, todoUsable ? await conversationTodos(db, conversationId) : [], cp.guards ?? {}, todoUsable);
+    let ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage, projectFileSync: fileSyncSetting, planning });
     const tools = registry.defs((t) => toolAvailable(t) && (mode === "plan" ? t.risk === "read" : true), locale);
     // Compaction (M10): summarize older turns when the prompt nears the model's context window.
     {
@@ -669,7 +794,7 @@ async function segmentBody(
           const r = await maybeCompact(db, conversationId, cp.leafId, model, { systemTokens: fixed + slack, signal: workSignal, helper, locale });
           if (r.compacted) {
             await appendStep(db, runId, "compacted", { summarizedMessages: r.summarizedMessages });
-            ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage, projectFileSync: fileSyncSetting });
+            ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage, projectFileSync: fileSyncSetting, planning });
           }
         } catch (e) {
           if (workSignal.aborted) return stopSignal.aborted ? finalizeStopped() : pause("deadline");
@@ -776,27 +901,62 @@ async function segmentBody(
       await saveCp();
       continue;
     }
-    // ---------- project file-sync guard ----------
-    // A final answer after tools that may have changed files outside the project (with no project file written since):
-    // once per run, add a run notice asking the model to sync them back (or say why it can't) and keep going. The
-    // notice is a `system` row (shown as a notice in the UI, sent to the model as a user-side message); the extra model
-    // step counts against the step cap like any other, and no notice is added when the cap leaves no step for it.
-    if (fileSyncGuard && cp.fileSync?.external?.length && !cp.fileSync.nudged && stepCount - capBase.steps < stepLimit) {
-      const tools = cp.fileSync.external;
-      cp.fileSync = { ...cp.fileSync, nudged: true };
-      const text = pt(AGENT_RULES_LOCALE, "prompt.agent.loop.fileSyncNudge", { tools: tools.join(", ") });
-      const note = await insertMessage(db, { conversationId, parentId: cp.leafId, role: "system", parts: [{ type: "text", text, notice: RUN_NOTICE_FILE_SYNC }], runId });
-      const noteDto = toMessageDTO(note);
-      await appendStep(db, runId, "notice", { notice: RUN_NOTICE_FILE_SYNC, tools });
-      await appendStep(db, runId, "message", { message: noteDto });
-      emit({ type: "message", message: noteDto });
-      cp.leafId = note.id;
-      await saveCp();
-      progressed = true;
-      continue;
+    // ---------- end-of-run check: open plan items + unverified code / config changes + project file sync ----------
+    // ONE notice (a `system` row: shown as a notice in the UI, sent to the model as a user-side message) with ONE shared
+    // budget of MAX_RUN_NOTICES per run, only while the step cap leaves a step for it; the extra model step counts against
+    // the cap like any other. The file-sync reminder on its own is exactly the 0.2.0 notice (and still at most once per
+    // run). When the budget is used up and something is still open, a summary is shown in the chat (never sent to the
+    // model) and the run completes.
+    {
+      const gs = cp.guards ?? {};
+      const check: RunCheck = {
+        openItems: guardCfg.planReminder && gs.planned ? openTodos(await conversationTodos(db, conversationId)).map((i) => i.content) : [],
+        unverified: guardCfg.verifyChanges ? gs.unverified ?? [] : [],
+        external: fileSyncGuard && cp.fileSync?.external?.length && !cp.fileSync.nudged ? cp.fileSync.external : [],
+      };
+      const used = gs.notices ?? 0;
+      if (hasOpen(check) && used < MAX_RUN_NOTICES && stepCount - capBase.steps < stepLimit) {
+        const syncOnly = !check.openItems.length && !check.unverified.length;
+        const kind = syncOnly ? RUN_NOTICE_FILE_SYNC : RUN_NOTICE_RUN_CHECK;
+        const text = syncOnly ? pt(AGENT_RULES_LOCALE, "prompt.agent.loop.fileSyncNudge", { tools: check.external.join(", ") }) : runCheckText(check);
+        if (check.external.length) cp.fileSync = { ...cp.fileSync, nudged: true };
+        cp.guards = { ...gs, notices: used + 1 };
+        const detail = checkDetail(check);
+        const note = await insertMessage(db, { conversationId, parentId: cp.leafId, role: "system", parts: [syncOnly ? { type: "text", text, notice: kind } : { type: "text", text, notice: kind, check: detail }], runId });
+        const noteDto = toMessageDTO(note);
+        await appendStep(db, runId, "notice", syncOnly ? { notice: kind, tools: check.external } : { notice: kind, check: detail });
+        await appendStep(db, runId, "message", { message: noteDto });
+        emit({ type: "message", message: noteDto });
+        cp.leafId = note.id;
+        await saveCp();
+        progressed = true;
+        continue;
+      }
+      if (used >= MAX_RUN_NOTICES && !gs.summarized) {
+        const left: RunCheck = { ...check, external: fileSyncGuard ? cp.fileSync?.external ?? [] : [] };
+        if (hasOpen(left)) {
+          cp.guards = { ...gs, summarized: true };
+          const detail = checkDetail(left);
+          const note = await insertMessage(db, { conversationId, parentId: cp.leafId, role: "system", parts: [{ type: "text", text: runSummaryText(left), notice: RUN_NOTICE_RUN_SUMMARY, check: detail }], runId });
+          const noteDto = toMessageDTO(note);
+          await appendStep(db, runId, "notice", { notice: RUN_NOTICE_RUN_SUMMARY, check: detail });
+          await appendStep(db, runId, "message", { message: noteDto });
+          emit({ type: "message", message: noteDto });
+          cp.leafId = note.id;
+        }
+      }
     }
     return finalize("completed", b.finish ?? "stop");
   }
+}
+
+/** The non-empty parts of an end-of-run check (stored on the notice for the UI). */
+function checkDetail(c: RunCheck): RunCheckDetail {
+  return {
+    ...(c.openItems.length ? { openItems: c.openItems } : {}),
+    ...(c.unverified.length ? { unverified: c.unverified } : {}),
+    ...(c.external.length ? { external: c.external } : {}),
+  };
 }
 
 /** Reasoning text of an assistant message (for the live partial). */

@@ -76,6 +76,7 @@ export const fileReadTool: Tool = {
 export const fileWriteTool: Tool = {
   name: "file_write",
   fileSync: () => "project",
+  planGate: () => true,
   description: pz("prompt.tools.files.createOrOverwriteAProject"),
   risk: "write",
   projectOnly: true,
@@ -85,6 +86,8 @@ export const fileWriteTool: Tool = {
       path: { type: "string" },
       content: { type: "string" },
       mode: { type: "string", enum: ["overwrite", "append"], description: pz("prompt.tools.files.defaultOverwrite") },
+      allowShrink: { type: "boolean", description: pz("prompt.tools.files.allowShrink") },
+      reason: { type: "string", description: pz("prompt.tools.files.shrinkReason") },
     },
     required: ["path", "content"],
   },
@@ -104,6 +107,7 @@ export const fileWriteTool: Tool = {
 export const fileEditTool: Tool = {
   name: "file_edit",
   fileSync: () => "project",
+  planGate: () => true,
   description: pz("prompt.tools.files.editAProjectTextFile"),
   risk: "write",
   projectOnly: true,
@@ -114,6 +118,8 @@ export const fileEditTool: Tool = {
       old_string: { type: "string" },
       new_string: { type: "string" },
       replace_all: { type: "boolean" },
+      allowShrink: { type: "boolean", description: pz("prompt.tools.files.allowShrink") },
+      reason: { type: "string", description: pz("prompt.tools.files.shrinkReason") },
     },
     required: ["path", "old_string", "new_string"],
   },
@@ -136,6 +142,7 @@ export const fileEditTool: Tool = {
 export const fileDeleteTool: Tool = {
   name: "file_delete",
   fileSync: () => "project",
+  planGate: () => true,
   description: pz("prompt.tools.files.deleteAProjectFileIts"),
   risk: "write",
   projectOnly: true,

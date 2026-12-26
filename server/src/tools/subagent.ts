@@ -33,7 +33,7 @@ export const subagentTool: Tool = {
     if (ctx.deadline !== undefined && ctx.deadline - Date.now() < MIN_MS) throw new ToolDeferred();
     const maxSteps = Math.min(MAX_STEPS_CAP, Math.max(1, Number(args?.maxSteps) || 5));
     const reg = ctx.registry;
-    const allowed = (t: Tool) => t.risk === "read" && !t.interactive && !t.clientSide && !t.needsAgents && t.name !== "subagent" && (!t.projectOnly || !!ctx.projectId);
+    const allowed = (t: Tool) => t.risk === "read" && !t.interactive && !t.clientSide && !t.needsAgents && t.name !== "subagent" && t.name !== "todo" && (!t.projectOnly || !!ctx.projectId);
     const defs = reg.defs(allowed, ctx.locale);
     const messages: Message[] = [{ role: "user", parts: [{ type: "text", text: task }] }];
     let final = "";

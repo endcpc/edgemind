@@ -135,9 +135,11 @@ const en: Catalog = {
   "backup.usersPasswordHash": "users (password hash)",
   "backup.wrongBackupPassword": "Wrong backup password",
   "chat.contentMustBeAString": "content must be a string or 1–50 parts",
+  "chat.describeTheChanges": "Describe the changes you want, or approve the plan",
   "chat.newChat": "New chat",
   "chat.noLanguageModelIsSet": "No language model is set up yet; add a provider and a model in Settings first",
   "chat.noPendingBrowserSideTool": "No pending browser-side tool found",
+  "chat.noPendingPlanReview": "No plan waiting for review was found",
   "chat.noPendingQuestionFound": "No pending question found",
   "chat.noPendingToolCallTo": "No pending tool call to approve",
   "chat.parentidIsMalformed": "parentId is malformed",
@@ -151,6 +153,7 @@ const en: Catalog = {
   "chat.theMessageGivenByParentid": "The message given by parentId wasn't found",
   "chat.thisConversationStillHasA": "This conversation still has a running task; stop it first",
   "chat.thisIsABrowserSide": "This is a browser-side tool; return its result with /client-results",
+  "chat.thisIsAPlanReview": "This is a plan review: approve it or describe the changes",
   "chat.thisIsAQuestionAnswer": "This is a question; answer it with /answers (or deny to skip)",
   "chat.thisIsntAQuestion": "This isn't a question",
   "chat.thisRunHasFinishedAnd": "This task has finished and can't be continued (only tasks stopped by a step, token or cost limit can be continued)",
@@ -570,6 +573,8 @@ const en: Catalog = {
   "workspace.theStepLimitMustBe": "The step limit must be an integer from 1 to 200",
   "workspace.theTitleCantBeEmpty": "The title can't be empty",
   "workspace.titleMustBeAString": "title must be a string",
-  "workspace.tool": "Tool",};
+  "workspace.tool": "Tool",
+  "workspace.unknownTaskPlanningMode": "Task planning must be off, auto or always",
+};
 
 export default en;

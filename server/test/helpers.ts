@@ -55,6 +55,16 @@ export async function createTestDatabase(): Promise<{ database: Database; url: s
   };
 }
 
+/**
+ * Settings body (PUT /api/settings/agent) that turns task planning and every guard off: suites that test something else
+ * use it (Harness option `guardsOff`) instead of weakening their assertions. test/guards.test.ts covers the defaults.
+ */
+export const GUARDS_OFF = {
+  taskPlanning: "off",
+  planApproval: false,
+  guards: { readBeforeWrite: false, truncation: false, repeatedFailures: false, verifyChanges: false },
+} as const;
+
 export function testEnv(url: string): AppEnv & Record<string, string> {
   return {
     DATABASE_URL: url,

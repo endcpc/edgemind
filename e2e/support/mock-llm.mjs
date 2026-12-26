@@ -8,6 +8,9 @@
 // A first user message containing 同步測試 tool=<mcp tool name> (project file-sync guard): calls that MCP tool (a sandbox
 // write_file served by the minimal MCP server at POST /mcp below), then answers without syncing; after the server's
 // file-sync notice it writes sync-test.txt with file_write and answers 「已同步到專案。」.
+// A first user message containing 規劃測試 (task planning, 0.3.0): tries file_write before planning (refused by the plan
+// gate), writes a two-item plan with todo, writes plan-test.txt, marks item 1 done with a verification, reads the file
+// back, marks item 2 done and answers 「規劃測試完成。」. Each step is chosen by how many tool calls it made so far.
 import http from "node:http";
 
 const port = Number(process.env.MOCK_LLM_PORT ?? 8790);
@@ -81,7 +84,20 @@ http.createServer(async (req, res) => {
       chunk(res, { content: text });
       chunk(res, {}, "stop");
     };
-    if (syncTest) {
+    if (firstUser.includes("規劃測試")) {
+      const made = msgs.filter((m) => m.role === "assistant" && m.tool_calls?.length).length;
+      const steps = [
+        () => toolCall("file_write", { path: "plan-test.txt", content: "planned" }),
+        () => toolCall("todo", { items: [{ id: "w", content: "Write plan-test.txt", status: "in_progress" }, { id: "c", content: "Check the file", status: "pending" }] }),
+        () => toolCall("file_write", { path: "plan-test.txt", content: "planned" }),
+        () => toolCall("todo", { update: [{ id: "w", status: "done", verification: "file_write returned ok" }, { id: "c", status: "in_progress" }] }),
+        () => toolCall("file_read", { path: "plan-test.txt" }),
+        () => toolCall("todo", { update: [{ id: "c", status: "done", verification: "file_read shows the content" }] }),
+      ];
+      if (made === 1) toolResults.set(firstUser, last?.content ?? null); // the plan gate's refusal
+      if (made < steps.length) steps[made]();
+      else say("規劃測試完成。");
+    } else if (syncTest) {
       // file-sync guard: sandbox write → premature answer → (notice) → file_write → final answer
       const notice = msgs.findIndex((m) => m.role === "user" && textOf(m).includes("[System notice: file sync check."));
       if (notice < 0) {
