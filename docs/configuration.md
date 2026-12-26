@@ -122,6 +122,7 @@ Jina Reranker、Cohere Rerank、Voyage Rerank。Rerank 不是全域開關，而�
 | 自動命名使用的模型 | 第一次回覆後自動產生對話標題；留空時使用該對話的模型 |
 | 全域權限模式 | 見下方權限模式；專案與對話可以覆蓋 |
 | 每次執行的步數上限 | 1–200，預設 25；一個「步」是一次模型呼叫。「全部權限」模式改用下方的步數上限（留空時才沿用這個值） |
+| 專案檔案同步提醒 | 預設開啟（`settings` 的 `project_file_sync`，`PUT /api/settings/agent { projectFileSync }`）。只影響專案對話：(1) 系統提示加上「# Project files」規則（英文）：專案檔案才是交付成果，在專案以外（MCP 伺服器的檔案系統或沙盒、用 `http_request` 連到的遠端環境、在瀏覽器執行的工具）建立或修改的檔案，回報完成前要先讀出最終內容、用 `file_write`／`file_edit` 寫回專案，無法寫回（二進位、太大、沒有讀取權限）時要明確說明並列出檔名；(2) 執行結束前的同步檢查：模型給出最終回答時，若這次執行中在最後一次成功寫入專案檔案（`file_write`／`file_edit`／`file_delete`，以及會直接存進專案的 `image_generate`、`code_run` 存下的檔案、`http_request` 的 `saveResponseTo`）之後，還有成功的「可能改動外部狀態」的工具呼叫，就先不結束，在對話中加一則系統通知請模型把檔案同步回專案（或說明不需要／無法同步的原因），再繼續執行。每次執行最多一次（記在 checkpoint，分段續跑、背景續跑與「繼續執行」都不會重複）；這一步照常計入步數上限，已沒有剩餘步數時不提醒；唯讀（Plan）模式、非專案對話、停止或失敗的執行不會觸發。「可能改動外部狀態」：沒有標註 `readOnlyHint: true`（且風險不是「讀取」）的 MCP 工具、方法不是 GET／HEAD 的 `http_request`、在瀏覽器執行的工具，以及 `code_run` 有沒存進專案的檔案（`notSaved`）時；`code_run` 寫出的檔案本來就會自動存進專案，所以一般的 `code_run` 不會觸發。子代理（`subagent`）只能用唯讀工具、`agent_delegate` 交給的 Agent 各自在自己的專案工作，都不算。關閉後兩者都停用 |
 
 ### 權限模式
 

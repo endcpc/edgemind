@@ -48,6 +48,17 @@ export interface Checkpoint {
   capBase?: CapBase;
   /** The limit a cap stop hit (steps, tokens or US$), shown next to 繼續執行. Cleared when the run continues. */
   capLimit?: number;
+  /**
+   * Project file-sync guard (loop.ts): `external` = tools that may have changed files outside the project since the
+   * last project file write (non-empty = armed); `nudged` = the run already got its one sync notice (never repeated,
+   * also across segments / resumes / 繼續執行).
+   */
+  fileSync?: FileSyncState;
+}
+
+export interface FileSyncState {
+  external?: string[];
+  nudged?: boolean;
 }
 
 export interface CapBase {
@@ -153,7 +164,7 @@ export async function transition(database: Database, runId: string, from: RunSta
 
 export function searchTextOf(parts: Part[]): string {
   return parts
-    .flatMap((p) => (p.type === "text" ? [p.text] : p.type === "file" ? [p.name] : []))
+    .flatMap((p) => (p.type === "text" ? (p.notice ? [] : [p.text]) : p.type === "file" ? [p.name] : [])) // run notices aren't searchable
     .join("\n")
     .slice(0, 20000);
 }

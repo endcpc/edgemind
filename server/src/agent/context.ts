@@ -11,7 +11,7 @@ import { asc, eq } from "drizzle-orm";
 import type { Message } from "../../../shared/src/index";
 import type { Database } from "../db/client";
 import { conversations, messages, projects, settings } from "../db/schema";
-import { DEFAULT_LOCALE, localizeStatic, pt, pz, SKILL_LOCALE, SOURCE_LOCALE, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, AGENT_RULES_LOCALE, localizeStatic, pt, pz, SKILL_LOCALE, SOURCE_LOCALE, type Locale } from "../i18n";
 
 const SYSTEM_PROMPT_LINES = [
   pz("prompt.agent.context.youAreEdgemindAnAi"),
@@ -41,7 +41,16 @@ export interface ContextOptions {
   locale?: Locale;
   /** Skill storage: needed to inject the active skills' SKILL.md (absent = no active-skills section). */
   storage?: FileStore;
+  /**
+   * Project conversations: add the "# Project files" rule (project files are the deliverable; anything changed outside
+   * them must be written back). The `project_file_sync` setting; absent = on.
+   */
+  projectFileSync?: boolean;
 }
+
+/** A `system`-role message row the agent loop added mid-run (run notice, e.g. the file-sync check). */
+export const isRunNotice = (r: Pick<MessageRow, "role" | "parts">): boolean =>
+  r.role === "system" && r.parts.some((p) => p.type === "text" && !!p.notice);
 
 export type MessageRow = typeof messages.$inferSelect;
 
@@ -77,10 +86,16 @@ export async function assembleContext(database: Database, conversationId: string
   // A saved prompt that is still exactly the built-in default is shown in the run's language; any edited one as typed.
   const custom = typeof sp?.value === "string" && sp.value.trim() && sp.value !== DEFAULT_SYSTEM_PROMPT ? sp.value : null;
   const sections: string[] = [custom ?? defaultSystemPrompt(locale)];
+  // Assistant-name rule: never name the user's things "EdgeMind". Its own section (not a line of the default prompt) so it
+  // also holds under a custom system prompt and an old saved copy of the default still reads as the default. English in
+  // every locale (AGENT_RULES_LOCALE).
+  sections.push(pt(AGENT_RULES_LOCALE, "prompt.agent.context.assistantNameRule"));
 
   if (projectId) {
     const [p] = await database.db.select({ name: projects.name, instructions: projects.instructions }).from(projects).where(eq(projects.id, projectId)).limit(1);
     if (p?.instructions?.trim()) sections.push(pt(locale, "prompt.agent.context.projectInstructions", { name: p.name, instructions: p.instructions.trim() }));
+    // tool-usage rule: English in every locale (AGENT_RULES_LOCALE), like the tool definitions
+    if (opts.projectFileSync !== false) sections.push(pt(AGENT_RULES_LOCALE, "prompt.agent.context.projectFilesSync"));
   }
 
   // Knowledge bases auto-attached to this conversation (global + this project's), searched via kb_search.
@@ -94,7 +109,14 @@ export async function assembleContext(database: Database, conversationId: string
   // Compaction (M10): messages up to `summaryUpTo` are replaced by the summary while it lies on this branch.
   const cutAt = conv?.summaryUpTo ? fullBranch.findIndex((m) => m.id === conv.summaryUpTo) + 1 : 0;
   const branch = cutAt > 0 ? fullBranch.slice(cutAt) : fullBranch;
-  const history: Message[] = branch.filter((r) => r.role !== "system").map((r) => ({ role: r.role as Message["role"], parts: r.parts }));
+  // Run notices (system rows the loop added mid-run) reach the model as a user-side message: a system message in the
+  // middle of the history isn't portable (Anthropic / Gemini hoist it into the system prompt, so the conversation would
+  // end on the assistant's turn). Other system rows are never sent.
+  const history: Message[] = branch
+    .filter((r) => r.role !== "system" || isRunNotice(r))
+    .map((r) => (isRunNotice(r)
+      ? { role: "user" as const, parts: r.parts.flatMap((p) => (p.type === "text" ? [{ type: "text" as const, text: p.text }] : [])) }
+      : { role: r.role as Message["role"], parts: r.parts }));
 
   const skills = hooks.skillsSection
     ? await hooks.skillsSection({ conversationId, projectId, ...(locale ? { locale } : {}) })
@@ -109,7 +131,8 @@ export async function assembleContext(database: Database, conversationId: string
   const vault = await secretsSection(database, { httpUnavailable: opts.httpUnavailable, locale }).catch(() => "");
   if (vault) sections.push(pt(locale, "prompt.agent.context.secrets", { vault }));
 
-  const lastUser = [...history].reverse().find((m) => m.role === "user");
+  const lastUserRow = [...branch].reverse().find((r) => r.role === "user"); // a run notice is not the user's query
+  const lastUser = lastUserRow ? { parts: lastUserRow.parts } : undefined;
   const query = lastUser?.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n") ?? "";
   const memories = (await hooks.memoriesSection?.({ conversationId, projectId, query, ...(locale ? { locale } : {}) })) ?? "";
   if (memories.trim()) sections.push(pt(locale, "prompt.agent.context.relevantMemories", { memories: memories.trim() }));

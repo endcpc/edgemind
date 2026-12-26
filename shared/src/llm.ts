@@ -5,7 +5,11 @@
 export type ProviderMeta = Record<string, unknown>;
 
 export type Part =
-  | { type: "text"; text: string }
+  /**
+   * `notice` marks the text of a run notice: a `system`-role message the agent loop adds mid-run (e.g. the project
+   * file-sync check, RUN_NOTICE_FILE_SYNC). The model receives it as a user-side message; the UI shows a localized notice.
+   */
+  | { type: "text"; text: string; notice?: RunNoticeKind }
   /** Inline image (base64 `data`) or remote `url`. */
   | { type: "image"; mime: string; data?: string; url?: string }
   /**
@@ -17,6 +21,9 @@ export type Part =
   | { type: "tool_result"; callId: string; name: string; result: unknown; isError?: boolean }
   /** Model reasoning. `redacted` = Anthropic redacted_thinking data (no readable text). */
   | { type: "reasoning"; text: string; signature?: string; redacted?: string; providerMeta?: ProviderMeta };
+
+export const RUN_NOTICE_FILE_SYNC = "file_sync";
+export type RunNoticeKind = typeof RUN_NOTICE_FILE_SYNC;
 
 export type Role = "system" | "user" | "assistant" | "tool";
 

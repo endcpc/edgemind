@@ -41,15 +41,18 @@ export function latestLeaf(tree: Tree, id: string): string {
 
 export interface Turn {
   user: StoredMessageDTO | null;
-  /** assistant + tool messages answering `user`. */
+  /** assistant + tool messages (and run notices) answering `user`. */
   replies: StoredMessageDTO[];
 }
+
+/** A `system` message the agent loop added mid-run (e.g. the project file-sync check): shown as a notice in its turn. */
+export const isRunNotice = (m: StoredMessageDTO): boolean => m.role === "system" && m.parts.some((p) => p.type === "text" && !!p.notice);
 
 export function toTurns(path: StoredMessageDTO[]): Turn[] {
   const turns: Turn[] = [];
   for (const m of path) {
     if (m.role === "user") turns.push({ user: m, replies: [] });
-    else if (m.role === "assistant" || m.role === "tool") {
+    else if (m.role === "assistant" || m.role === "tool" || isRunNotice(m)) {
       if (!turns.length) turns.push({ user: null, replies: [] });
       turns[turns.length - 1].replies.push(m);
     }

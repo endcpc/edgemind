@@ -35,6 +35,14 @@ export async function getFullModeCaps(database: Database): Promise<FullModeCaps>
   return v === undefined ? { ...DEFAULT_FULL_CAPS } : normalizeCaps(v);
 }
 
+/**
+ * Project file-sync guard (`project_file_sync`, default on): in project conversations the system prompt carries the
+ * "# Project files" rule and the agent loop checks, once per run, that files changed outside the project were synced back.
+ */
+export async function getProjectFileSync(database: Database): Promise<boolean> {
+  return (await getSetting(database, "project_file_sync")) !== false;
+}
+
 export type ModelPrices = AgentSettingsDTO["modelPrices"];
 
 export async function getModelPrices(database: Database): Promise<ModelPrices> {

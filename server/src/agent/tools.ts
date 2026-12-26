@@ -55,6 +55,8 @@ export class ToolDeferred extends Error {
   }
 }
 
+export type FileSyncEffect = "project" | "external" | null;
+
 export interface ToolTargets {
   paths?: string[];
   domains?: string[];
@@ -86,6 +88,12 @@ export interface Tool {
    * run_steps (e.g. after a crash between recording and checkpointing) and reuses it.
    */
   nonIdempotent?: boolean;
+  /**
+   * Project file-sync guard (agent/loop.ts): what a successful call did to files. "project" = wrote / deleted project
+   * files (disarms the guard), "external" = may have created or changed files / state outside the project (arms it).
+   * null / absent = neither (read-only tools, memory, todo …). A client-side tool without it counts as "external".
+   */
+  fileSync?(args: any, result: unknown): FileSyncEffect;
   /** Permission-relevant targets of a call. Default: `path`/`paths`/`url`/`urls` args. */
   targets?(args: any): ToolTargets;
   execute(args: any, ctx: ToolContext): Promise<unknown>;

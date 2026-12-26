@@ -75,6 +75,7 @@ export const fileReadTool: Tool = {
 
 export const fileWriteTool: Tool = {
   name: "file_write",
+  fileSync: () => "project",
   description: pz("prompt.tools.files.createOrOverwriteAProject"),
   risk: "write",
   projectOnly: true,
@@ -102,6 +103,7 @@ export const fileWriteTool: Tool = {
 
 export const fileEditTool: Tool = {
   name: "file_edit",
+  fileSync: () => "project",
   description: pz("prompt.tools.files.editAProjectTextFile"),
   risk: "write",
   projectOnly: true,
@@ -133,6 +135,7 @@ export const fileEditTool: Tool = {
 
 export const fileDeleteTool: Tool = {
   name: "file_delete",
+  fileSync: () => "project",
   description: pz("prompt.tools.files.deleteAProjectFileIts"),
   risk: "write",
   projectOnly: true,

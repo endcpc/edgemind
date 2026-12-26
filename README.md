@@ -45,6 +45,7 @@ EdgeMind is a **single-user, self-hosted, serverless** AI agent workspace that f
 ### Agent and tools
 
 - Agent loop: parallel tool calls, a step cap, every step persisted to the database (survives disconnects; a pending approval can wait until tomorrow).
+- **Project file sync reminder** (on by default, Settings → Agent & permissions): in project conversations, when the model changed files outside the project (MCP tools, `http_request` …) and is about to finish without writing them back, it is reminded once to sync them into the project files (or say why it can't). See [docs/configuration.md](docs/configuration.md).
 - **Permissions**: five modes (Read-only / Plan, Normal, Auto-edit, Full access, Custom), set globally, per project or per conversation; each prompt offers "Allow once / Always allow in this conversation / Deny"; every tool call goes to an audit log.
 - Built-in tools (tool definitions are always sent to the model in English, whatever the UI language):
 

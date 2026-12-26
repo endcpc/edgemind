@@ -21,7 +21,7 @@ import { conversations, messages, models, projects, providers } from "../db/sche
 import { BadInput } from "../lib/errors";
 import type { Database } from "../db/client";
 import { queryTerms, toTsqueryLiteral, toTsvectorLiteral } from "../lib/textsearch";
-import { DEFAULT_FULL_CAPS, DEFAULT_MAX_STEPS, getSetting, normalizeCaps, setSetting } from "../lib/settings";
+import { DEFAULT_FULL_CAPS, DEFAULT_MAX_STEPS, getProjectFileSync, getSetting, normalizeCaps, setSetting } from "../lib/settings";
 import { isPermissionMode } from "../agent/permissions";
 import { builtinRegistry } from "../agent/tools";
 import { loadBranch } from "../agent/context";
@@ -423,6 +423,7 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
       fullModeCaps: normalizeCaps((await getSetting(database, "full_mode_caps")) ?? DEFAULT_FULL_CAPS),
       modelPrices: (await getSetting(database, "model_prices")) ?? {},
       titleModelId: await usableModelId(database, await getSetting(database, "title_model_id")),
+      projectFileSync: await getProjectFileSync(database),
     };
     return c.json(out);
   });
@@ -436,6 +437,10 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
     if (body.maxSteps !== undefined) {
       if (!Number.isInteger(body.maxSteps) || body.maxSteps < 1 || body.maxSteps > 200) throw new BadInput(lmsg("workspace.theStepLimitMustBe"));
       await setSetting(database, "max_steps", body.maxSteps);
+    }
+    if (body.projectFileSync !== undefined) {
+      if (typeof body.projectFileSync !== "boolean") throw new BadInput(lmsg("common.malformedRequest"));
+      await setSetting(database, "project_file_sync", body.projectFileSync);
     }
     if (body.fullModeCaps !== undefined) await setSetting(database, "full_mode_caps", normalizeCaps(body.fullModeCaps));
     if (body.modelPrices !== undefined) {

@@ -17,7 +17,7 @@ import type { AgentEvent, ChatRequest, PendingApprovalDTO, PermissionMode, RunSt
 import { TERMINAL_RUN_STATUSES } from "../../../shared/src/index";
 import type { Database } from "../db/client";
 import { auditLogs, projects, runSteps, toolApprovals } from "../db/schema";
-import { getFullModeCaps, getModelPrices } from "../lib/settings";
+import { getFullModeCaps, getModelPrices, getProjectFileSync } from "../lib/settings";
 import { recordLlmUsage, spendStatus } from "../usage";
 import { AssistantBuilder, localizeLlmError, resolveModel, streamChat, type Fetch, type ResolvedModel, type RetryOptions } from "../llm";
 import { assembleContext, type ContextHooks } from "./context";
@@ -26,12 +26,12 @@ import { estimateTokens, getMemorySettings, helperModel, maybeCompact, memoryRec
 import { evaluate, loadGrants, loadPolicies, resolveMode, type Policy } from "./permissions";
 import {
   appendStep, claimRun, getRun, heartbeat, insertMessage, lastStepSeq, runUsage, saveRun, setPartial, toMessageDTO, transition, STALE_LEASE_MS,
-  type Checkpoint, type PendingTools, type RunRow,
+  type Checkpoint, type FileSyncState, type PendingTools, type RunRow,
 } from "./store";
-import { ToolDeferred, type Tool, type ToolContext, type ToolRegistry } from "./tools";
+import { ToolDeferred, type FileSyncEffect, type Tool, type ToolContext, type ToolRegistry } from "./tools";
 import { resolveFilePart, type FileStore } from "../storage/files";
-import type { Message, Part } from "../../../shared/src/index";
-import { DEFAULT_LOCALE, LocalizedError, SOURCE_LOCALE, deploymentLocale, errorText, lmsg, localizeKnown, pt, type Locale } from "../i18n";
+import { RUN_NOTICE_FILE_SYNC, type Message, type Part } from "../../../shared/src/index";
+import { DEFAULT_LOCALE, AGENT_RULES_LOCALE, LocalizedError, SOURCE_LOCALE, deploymentLocale, errorText, lmsg, localizeKnown, pt, type Locale } from "../i18n";
 
 export interface AgentEnv {
   database: Database;
@@ -163,6 +163,37 @@ async function flushPendingAsStopped(database: Database, run: RunRow, cp: Checkp
   cp.leafId = row.id;
   cp.pending = undefined;
   return row;
+}
+
+/** At most this many tool names are kept (and named in the sync notice) per run. */
+const FILE_SYNC_MAX_TOOLS = 20;
+
+/**
+ * Project file-sync guard bookkeeping for one finished tool batch. Each successful call's `Tool.fileSync` effect: a
+ * project file write disarms the guard, a call that may have changed files outside the project (MCP tools not marked
+ * read-only, http_request writes, client-side tools, code_run files it couldn't save) arms it. Calls in one batch run in
+ * parallel, so an external change in the same batch as a project write still counts as after it. Errors never count.
+ */
+export function trackFileSync(state: FileSyncState | undefined, p: PendingTools, registry: ToolRegistry): FileSyncState | undefined {
+  const external: string[] = [];
+  let project = false;
+  for (const c of p.calls) {
+    const r = p.results[c.id];
+    if (!r || r.isError) continue;
+    const tool = registry.get(c.name);
+    if (!tool) continue;
+    let effect: FileSyncEffect = null;
+    try {
+      effect = tool.fileSync ? tool.fileSync(c.args, r.result) : tool.clientSide?.(c.args) ? "external" : null;
+    } catch {
+      effect = null;
+    }
+    if (effect === "external") external.push(c.name);
+    else if (effect === "project") project = true;
+  }
+  if (external.length) return { ...state, external: [...new Set([...(state?.external ?? []), ...external])].slice(0, FILE_SYNC_MAX_TOOLS) };
+  if (project && state?.external?.length) return { ...state, external: undefined };
+  return state;
 }
 
 /** Replace `{type:"file", fileId}` parts with inline content from S3 (cached per segment). */
@@ -332,6 +363,9 @@ async function segmentBody(
   const stepReason = fullCaps?.maxSteps ? "full_mode_step_cap" : "max_steps";
   const capBase = cp.capBase ?? { steps: 0, tokens: 0, costUsd: 0 };
   const prices = await getModelPrices(db);
+  /** Project file-sync guard (setting `project_file_sync`, default on): system-prompt rule + one sync notice per run. */
+  const fileSyncSetting = projectId ? await getProjectFileSync(db) : false;
+  const fileSyncGuard = fileSyncSetting && mode !== "plan";
 
   const audit = (toolName: string, decision: string, detail: Record<string, unknown>) =>
     db.db.insert(auditLogs).values({ action: "tool_call", runId, conversationId, toolName, decision, detail });
@@ -579,6 +613,7 @@ async function segmentBody(
       await appendStep(db, runId, "message", { message: dto });
       emit({ type: "message", message: dto });
       cp.leafId = row.id;
+      if (fileSyncGuard) cp.fileSync = trackFileSync(cp.fileSync, p, registry);
       cp.pending = undefined;
       await saveCp();
       progressed = true;
@@ -620,7 +655,7 @@ async function segmentBody(
     }
 
     // ---------- 3. model step ----------
-    let ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage });
+    let ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage, projectFileSync: fileSyncSetting });
     const tools = registry.defs((t) => toolAvailable(t) && (mode === "plan" ? t.risk === "read" : true), locale);
     // Compaction (M10): summarize older turns when the prompt nears the model's context window.
     {
@@ -634,7 +669,7 @@ async function segmentBody(
           const r = await maybeCompact(db, conversationId, cp.leafId, model, { systemTokens: fixed + slack, signal: workSignal, helper, locale });
           if (r.compacted) {
             await appendStep(db, runId, "compacted", { summarizedMessages: r.summarizedMessages });
-            ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage });
+            ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale, storage: env.storage, projectFileSync: fileSyncSetting });
           }
         } catch (e) {
           if (workSignal.aborted) return stopSignal.aborted ? finalizeStopped() : pause("deadline");
@@ -739,6 +774,25 @@ async function segmentBody(
       for (const c of calls) await appendStep(db, runId, "tool_call", { callId: c.id, name: c.name, args: c.args });
       cp.pending = { calls, results: {}, argErrors: b.argErrors.size ? Object.fromEntries(b.argErrors) : undefined };
       await saveCp();
+      continue;
+    }
+    // ---------- project file-sync guard ----------
+    // A final answer after tools that may have changed files outside the project (with no project file written since):
+    // once per run, add a run notice asking the model to sync them back (or say why it can't) and keep going. The
+    // notice is a `system` row (shown as a notice in the UI, sent to the model as a user-side message); the extra model
+    // step counts against the step cap like any other, and no notice is added when the cap leaves no step for it.
+    if (fileSyncGuard && cp.fileSync?.external?.length && !cp.fileSync.nudged && stepCount - capBase.steps < stepLimit) {
+      const tools = cp.fileSync.external;
+      cp.fileSync = { ...cp.fileSync, nudged: true };
+      const text = pt(AGENT_RULES_LOCALE, "prompt.agent.loop.fileSyncNudge", { tools: tools.join(", ") });
+      const note = await insertMessage(db, { conversationId, parentId: cp.leafId, role: "system", parts: [{ type: "text", text, notice: RUN_NOTICE_FILE_SYNC }], runId });
+      const noteDto = toMessageDTO(note);
+      await appendStep(db, runId, "notice", { notice: RUN_NOTICE_FILE_SYNC, tools });
+      await appendStep(db, runId, "message", { message: noteDto });
+      emit({ type: "message", message: noteDto });
+      cp.leafId = note.id;
+      await saveCp();
+      progressed = true;
       continue;
     }
     return finalize("completed", b.finish ?? "stop");
