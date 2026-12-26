@@ -106,6 +106,7 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - **密鑰保險庫**：加密保存 API Key 並綁定允許網域，只在 `http_request` 送出時於伺服器端代入，模型看不到真值。
 - **備份與還原**：一鍵下載完整備份（設定、對話與分支、檔案與版本、知識庫、記憶、Skills、MCP、排程、密鑰；可附 Markdown 對話），金鑰以備份密碼加密，可還原到 `ENCRYPTION_KEY` 不同的部署；分頁進行，不受 Serverless 大小與時間限制。見 [docs/backup.md](docs/backup.md)。
 - **PWA**：可安裝到桌面或手機主畫面，離線時顯示應用程式外殼。
+- **版本與更新檢查**：側邊欄底部顯示版本、短 commit（連到 GitHub）與建置日期；設定 → 關於 有完整資訊，並在瀏覽器中透過公開的 GitHub API，把部署的 commit 與更新來源（預設 `scupro/edgemind` 的 `main`，可修改，留空即停用）的最新 commit 比對，結果快取 6 小時：「已是最新版本」或「落後 N 個 commit」。部署後仍開著舊前端的分頁會出現「重新載入」提示。commit 取自平台的建置環境變數（Netlify、Vercel、Cloudflare Pages）或 git；Docker 建置以 `--build-arg EDGEMIND_COMMIT=…` 傳入（見 [docs/deploy-node.md](docs/deploy-node.md)）。
 - **介面語言**：預設 English，可在 設定 → 外觀 → 語言 切換為正體中文（存在瀏覽器，同時存成部署設定，供伺服器產生的文字使用）。新增語言前後端各加一個字典檔，見 [docs/i18n.md](docs/i18n.md)。
 
 ## 架構概覽
@@ -209,7 +210,7 @@ npm run db:generate  # 修改 server/src/db/schema.ts 後產生並嵌入 migrati
 | **Cloudflare Pages** | [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md) | 注意免費方案每個請求 10 ms CPU／50 個子請求的限制 |
 | **常駐 Node 伺服器** | [docs/deploy-node.md](docs/deploy-node.md) | orkestr.eu、pxxl.app、Docker、VPS；無 60 秒限制，內建排程 |
 
-部署後請依 [docs/verification-checklist.md](docs/verification-checklist.md) 逐項檢查。
+部署後請依 [docs/verification-checklist.md](docs/verification-checklist.md) 逐項檢查。想知道部署是不是最新版，看側邊欄底部的版本列（或設定 → 關於）：會顯示部署的 commit，以及落後更新來源多少個 commit。
 
 > ⚠️ **部署完成後請立即開啟網站設定密碼。** 在設定密碼之前，任何先打開網站的人都能完成首次設定並取得管理權。
 
@@ -238,7 +239,7 @@ functions/[[path]].ts  Cloudflare Pages 入口
 vercel/api.ts        Vercel 函式入口（由 scripts/build-vercel.mjs 打包）
 node/server.ts       常駐 Node 伺服器入口
 cron-worker/         Cloudflare 用的排程觸發 Worker（選用）
-scripts/             建置、煙霧測試、i18n 檢查、本機測試資料庫
+scripts/             建置、建置資訊（版本／commit）、煙霧測試、i18n 檢查、本機測試資料庫
 docs/                部署與設定文件
 ```
 

@@ -123,6 +123,9 @@ EdgeMind 在開發環境中以真實 Postgres + pgvector 與模擬的供應商�
 - [ ] 🟡 新對話送出第一則訊息時，網址從 `/` 切換到 `/c/:id` 期間串流不中斷（若頁面重新掛載，會自動改用步驟輪詢，結果仍正確）。
 - [ ] 🟡 **PWA**：Chrome／Edge 側邊欄出現「安裝 App」；安裝後可獨立視窗開啟；離線時顯示應用程式外殼；部署新版本後重新整理能拿到新版（`sw.js` 不被快取）。
 - [ ] 🟡 Service worker 不攔截 `/api` 請求（開發者工具 → Application → Service Workers）。
+- [ ] 🟡 **版本資訊**：側邊欄底部的 `v… · commit · 日期` 與平台上這次部署的 commit 相同（Netlify／Vercel／Cloudflare Pages 自動取得；Docker 要以 `--build-arg EDGEMIND_COMMIT=$(git rev-parse HEAD)` 建置，否則顯示「未知」），commit 連到正確的 GitHub 頁面；`GET /api/version` 不需登入即回應同樣內容。
+- [ ] 🟡 **更新檢查**：設定 → 關於 在最新部署顯示「已是最新版本」；推送新的 commit 但還沒部署時，按「立即檢查」顯示「落後 N 個 commit」；fork 部署改成自己的更新來源後狀態正確；更新來源留空時不再呼叫 api.github.com（開發者工具 → Network）。
+- [ ] 🟡 **頁面過時提示**：開著分頁時重新部署，切回分頁（或等 15 分鐘）後出現「重新載入」提示，按下後提示消失、版本列換成新 commit。
 
 ## 14. Cloudflare 免費方案
 

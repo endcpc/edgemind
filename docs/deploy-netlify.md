@@ -244,6 +244,8 @@ DELETE FROM users;
 
 推送到連結的分支即會自動重新部署。新的資料庫 migration 會在新版本第一次收到請求時自動執行。
 
+部署的版本顯示在側邊欄底部與設定 → 關於（commit 取自 Netlify 的 `COMMIT_REF`，不需設定），並會與更新來源（預設 `scupro/edgemind` 的 `main`）比對，落後時顯示落後幾個 commit；不必打開 Netlify 控制台確認。
+
 ## 疑難排解
 
 | 症狀 | 可能原因 |

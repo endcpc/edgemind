@@ -106,6 +106,7 @@ EdgeMind is a **single-user, self-hosted, serverless** AI agent workspace that f
 - **Secrets vault**: encrypted API keys bound to allowed domains, filled in server-side only when `http_request` sends; the model never sees the real value.
 - **Backup and restore**: one-click full backup (settings, conversations and branches, files and versions, knowledge bases, memory, Skills, MCP, schedules, secrets; optional Markdown of every conversation). Keys are encrypted with a backup passphrase, so a backup restores onto a deployment with a different `ENCRYPTION_KEY`. Paged, so serverless size and time limits don't apply. See [docs/backup.md](docs/backup.md).
 - **PWA**: install to the desktop or a phone's home screen; shows the app shell when offline.
+- **Version and update check**: the sidebar footer shows the version, short commit (linked to GitHub) and build date; Settings → About has the details and compares the deployment with the newest commit of the update source (default `scupro/edgemind` @ `main`, configurable or blank to turn off) through the public GitHub API from your browser, cached for 6 hours: "Up to date" or "N commits behind". A tab still running an old frontend after a deploy gets a "reload" notice. The commit comes from the platform's build env (Netlify, Vercel, Cloudflare Pages) or git; Docker builds take `--build-arg EDGEMIND_COMMIT=…` (see [docs/deploy-node.md](docs/deploy-node.md)).
 - **Interface language**: English by default; switch to 正體中文 under Settings → Appearance → Language (stored per browser and as a deployment setting for server-generated text). Adding a language is one dictionary per side; see [docs/i18n.md](docs/i18n.md).
 
 ## Architecture
@@ -210,7 +211,7 @@ npm run db:generate  # after editing server/src/db/schema.ts: generate and embed
 | **Cloudflare Pages** | [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md) | Mind the free plan's 10 ms CPU / 50 subrequests per request |
 | **Long-running Node server** | [docs/deploy-node.md](docs/deploy-node.md) | orkestr.eu, pxxl.app, Docker, VPS; no 60 s cap, built-in scheduler |
 
-After deploying, go through [docs/verification-checklist.md](docs/verification-checklist.md).
+After deploying, go through [docs/verification-checklist.md](docs/verification-checklist.md). To tell whether a deployment is current, look at the version line at the bottom of the sidebar (or Settings → About): it shows the deployed commit and how far it is behind the update source.
 
 > ⚠️ **Open the site and set the password right after the first deploy.** Until a password is set, whoever opens the site first can finish setup and take full control.
 
@@ -239,7 +240,7 @@ functions/[[path]].ts  Cloudflare Pages entry
 vercel/api.ts        Vercel function entry (bundled by scripts/build-vercel.mjs)
 node/server.ts       Long-running Node server entry
 cron-worker/         Optional Cloudflare Worker that triggers scheduled tasks
-scripts/             Build, smoke tests, i18n check, local test database
+scripts/             Build, build info (version / commit), smoke tests, i18n check, local test database
 docs/                Deployment and configuration guides
 ```
 

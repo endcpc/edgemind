@@ -212,6 +212,8 @@ token 在 EdgeMind 的 **排程** 頁產生（加密保存，可隨時重新產�
 
 推送到連結的分支即會自動重新部署。新的資料庫 migration 會在新版本第一次收到請求時自動執行。
 
+部署的版本顯示在側邊欄底部與設定 → 關於（commit 取自 Vercel 的 `VERCEL_GIT_COMMIT_SHA`，不需設定），並會與更新來源（預設 `scupro/edgemind` 的 `main`）比對。用 `vercel deploy --prebuilt` 從本機上傳時 commit 取自 git；在沒有 `.git` 的地方建置時請設定 `EDGEMIND_COMMIT`。
+
 ## 本機驗證與預先建置部署
 
 ```bash

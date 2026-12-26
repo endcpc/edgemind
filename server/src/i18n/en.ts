@@ -548,6 +548,8 @@ const en: Catalog = {
   "storage.versionNotFound": "Version not found",
   "usage.limitsMustBeNonNegative": "Limits must be non-negative numbers (leave empty for no limit)",
   "usage.theWarningRatioMustBe": "The warning ratio must be between 0 and 1",
+  "updateSource.branchInvalid": "The update source branch name is invalid",
+  "updateSource.repoInvalid": "The update source must be a GitHub \"owner/repo\" (e.g. scupro/edgemind) or its URL, or blank to disable",
   "workspace.assistant": "Assistant",
   "workspace.detailsSummaryReasoningSummaryDetails": "<details><summary>Reasoning</summary>\n\n{text}\n\n</details>",
   "workspace.enabledmcpserversMustBeAnArray": "enabledMcpServers must be an array of MCP server ids or null",

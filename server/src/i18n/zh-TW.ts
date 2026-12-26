@@ -546,6 +546,8 @@ const zhTW = {
   "storage.versionNotFound": "找不到此版本",
   "usage.limitsMustBeNonNegative": "上限必須是非負數字（留空代表不限）",
   "usage.theWarningRatioMustBe": "警告比例必須介於 0 與 1 之間",
+  "updateSource.branchInvalid": "更新來源的分支名稱無效",
+  "updateSource.repoInvalid": "更新來源必須是 GitHub 的「擁有者/儲存庫」（例如 scupro/edgemind）或其網址，或留空停用",
   "workspace.assistant": "助理",
   "workspace.detailsSummaryReasoningSummaryDetails": "<details><summary>思考過程</summary>\n\n{text}\n\n</details>",
   "workspace.enabledmcpserversMustBeAnArray": "enabledMcpServers 必須是 MCP 伺服器 id 陣列或 null",

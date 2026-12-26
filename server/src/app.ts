@@ -5,6 +5,8 @@ import { decodeKey32, localizeEnvIssues, validateEnv, type EnvValidation } from 
 import { migrate } from "./db/migrate";
 import type { Database } from "./db/client";
 import { APP_VERSION } from "./version";
+import { BUILD_INFO } from "./build-info";
+import { mountUpdateSource } from "./routes/version";
 import { BadInput } from "./lib/errors";
 import { deploymentLocale, errorText, headerLocale, lastSeenDeploymentLocale, render, requestLocale } from "./i18n";
 import { mountLocale } from "./routes/locale";
@@ -87,6 +89,7 @@ export function createApp(deps: AppDeps) {
       setupRequired: false,
       authenticated: false,
       version: APP_VERSION,
+      build: BUILD_INFO,
     };
     if (!v.ok || !v.env) return c.json(body);
     const database = deps.getDatabase(v.env);
@@ -102,6 +105,10 @@ export function createApp(deps: AppDeps) {
     ensureCsrfCookie(c);
     return c.json(body);
   });
+
+  // Build of this deployment (version / commit / build time only): public, no env or DB needed, so the web UI can
+  // spot a cached old page (its own commit ≠ this one) on any screen.
+  app.get("/version", (c) => c.json(BUILD_INFO));
 
   // Dispatcher ticks with nothing due are answered from object storage, before the database middleware below (which
   // runs migrations and would wake Neon). Anything else (a task due, no / stale hint) falls through to the real tick.
@@ -139,6 +146,7 @@ export function createApp(deps: AppDeps) {
 
   mountAuth(app);
   mountLocale(app);
+  mountUpdateSource(app);
   mountProviders(app, deps);
   const chatApi = mountChat(app, deps);
   mountPermissions(app, deps);
