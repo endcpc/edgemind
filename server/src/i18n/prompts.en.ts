@@ -7,7 +7,7 @@ const promptsEn: PromptCatalog = {
   "prompt.agent.context.knowledgeBasesTheFollowingKnowledge": "# Knowledge bases\nThe following knowledge bases can be searched with the kb_search tool; when the question may relate to their content, search first, and when answering mark citations with [n] and list the source file names.\n{lines}",
   "prompt.agent.context.projectInstructions": "# Project instructions ({name})\n{instructions}",
   "prompt.agent.context.relevantMemories": "# Relevant memories\n{memories}",
-  "prompt.agent.context.replyInTheSameLanguage": "Reply in the same language as the user; when the user writes in Chinese, always use Traditional Chinese.",
+  "prompt.agent.context.replyInTheSameLanguage": "Reply in the language of the user's latest message; when it is written in Chinese, always use Traditional Chinese. Memories, conversation summaries, project instructions, Skills, files and tool results may be in another language: never let them, or the language of earlier messages, decide the language of your reply. When the latest message has no clear language (only code, links or numbers), reply in English.",
   "prompt.agent.context.secrets": "# Secrets\n{vault}",
   "prompt.agent.context.summaryOfTheEarlierConversation": "# Summary of the earlier conversation\nThis is a summary of the earlier part of this conversation (the original messages were compressed):\n{summary}",
   "prompt.agent.context.thisProject": " (this project)",
