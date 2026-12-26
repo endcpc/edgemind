@@ -48,7 +48,7 @@ export function updateStatusText(u: UpdateResult | null, opts: { includeError?: 
   }
 }
 
-/** Sidebar footer: "v0.1.0 · abc1234 · 2026/12/25" (+ "N commits behind" / ✓). Quiet; errors say nothing. */
+/** Sidebar footer: "v0.2.0 · abc1234 · 2026/12/25" (+ "N commits behind" / ✓). Quiet; errors say nothing. */
 export function SidebarVersion({ onNavigate }: { onNavigate?(): void }) {
   const s = useVersion();
   useEffect(() => { void loadUpdateSource(); }, []);

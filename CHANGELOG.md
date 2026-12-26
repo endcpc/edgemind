@@ -2,6 +2,8 @@
 
 ## 未發布
 
+## 0.2.0（2026-12-25）
+
 - **介面顯示版本號與「是否為最新版」**：回報「介面看不到版本號，不知道部署的是不是最新版，又不想每次都打開部署平台確認」。改為：
   - **建置時寫入版本資訊**：新增 `scripts/build-info.mjs`，在 install（`postinstall`，檔案不存在時）與每次 `npm run build`／`build:vercel` 開頭寫入 `server/src/build-info.generated.json`（不進 git）：根目錄 `package.json` 的版本、commit（完整與 7 碼短 SHA）、分支與建置時間（ISO 8601 UTC）。commit 依序取自 `EDGEMIND_COMMIT` → Netlify `COMMIT_REF` → Vercel `VERCEL_GIT_COMMIT_SHA` → Cloudflare Pages `CF_PAGES_COMMIT_SHA` → `git rev-parse HEAD`，都沒有時為 null（介面顯示「未知」），格式不對的值略過；分支依序取自 `EDGEMIND_BRANCH` → `BRANCH`／`HEAD` → `VERCEL_GIT_COMMIT_REF` → `CF_PAGES_BRANCH` → git（只在 commit 也取自 git 時）。腳本永遠不會讓安裝或建置失敗。伺服器以 import 帶入這個 JSON，所以我們自己的 esbuild 套件（Netlify 煙霧測試、Cloudflare、Vercel、常駐 Node）、Netlify 與 wrangler 部署時自己的打包、以及 tsx 開發伺服器都一樣帶有版本；網頁端以 Vite `define`（`__EDGEMIND_BUILD__`）讀同一個檔案，同一次建置的前後端 commit 一定相同。`APP_VERSION` 改取自 `package.json`（原本寫死在 `server/src/version.ts`）。Docker：`deploy/docker/Dockerfile` 新增 `EDGEMIND_COMMIT`、`EDGEMIND_BRANCH` build arg（`.dockerignore` 不送 `.git`，也排除產生的 JSON）。
   - **API**：新增公開的 `GET /api/version`（`{ version, commit, commitShort, branch, builtAt }`，不需登入、環境變數或資料庫）；`GET /api/status` 新增同內容的 `build` 欄位（`StatusResponse.build`、共用型別 `BuildInfo`）。只含版本、commit、分支與建置時間。

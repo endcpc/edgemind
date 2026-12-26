@@ -11,6 +11,7 @@
  *   GET    /api/mcp/oauth/callback?code&state     public; single-use state; redirects to /settings?tab=mcp
  *   POST   /api/mcp/servers/:id/oauth/logout     forget tokens
  */
+import { APP_VERSION } from "../version";
 import type { Hono } from "hono";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { RISK_LEVELS, type McpServerDTO, type McpServerInput, type McpSyncResponse, type McpToolDTO, type RiskLevel } from "../../../shared/src/index";
@@ -225,7 +226,7 @@ export function mountMcp(app: Hono<HonoEnv>, deps: AppDeps) {
     try {
       const probe = await fetchFn()(r.url, {
         method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "EdgeMind", version: "0.1.0" } } }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "EdgeMind", version: APP_VERSION } } }),
         signal: AbortSignal.timeout(10_000),
       });
       www = probe.headers.get("www-authenticate");

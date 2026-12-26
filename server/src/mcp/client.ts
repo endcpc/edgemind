@@ -6,6 +6,7 @@
  *    replies arrive as `message` events. Each operation opens its own short-lived connection.
  * Server→client requests (sampling, elicitation, roots) are answered with "method not found"; pings with {}.
  */
+import { APP_VERSION } from "../version";
 import { parseSse } from "../llm/sse";
 import { lmsg, LocalizedError, Msg, pt, type Locale } from "../i18n";
 
@@ -60,7 +61,7 @@ interface RpcResponse {
   params?: unknown;
 }
 
-const CLIENT_INFO = { name: "EdgeMind", version: "0.1.0" };
+const CLIENT_INFO = { name: "EdgeMind", version: APP_VERSION };
 
 export class McpClient {
   private nextId = 1;
