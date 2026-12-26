@@ -93,6 +93,11 @@ export interface AgentSettingsDTO {
   modelPrices: Record<string, { input: number; output: number; cachedInput?: number }>;
   /** Model used for automatic titles (null = the conversation's model). */
   titleModelId: string | null;
+  /**
+   * Project conversations: tell the model project files are the deliverable and, before a run ends, remind it once to
+   * sync files it changed outside the project (MCP, http_request …) back into them. Default true.
+   */
+  projectFileSync: boolean;
 }
 
 export interface FileDTO {

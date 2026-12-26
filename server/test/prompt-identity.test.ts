@@ -19,6 +19,7 @@ import promptsEn from "../src/i18n/prompts.en";
 import { BUILTIN_SKILLS } from "../src/skills/builtin";
 import { LEGACY_ZH_E2B_SKILL_MD, LEGACY_ZH_RUNNER_SKILL_MD, LEGACY_ZH_VERCEL_SKILL_MD } from "../src/skills/builtin-legacy";
 import { parseSkillMd } from "../src/skills/frontmatter";
+import { defaultSystemPrompt } from "../src/agent/context";
 
 const FIXTURE = new URL("./fixtures/prompts-zh-TW.main.json", import.meta.url);
 const HAN = /\p{Script=Han}/u;
@@ -76,6 +77,31 @@ function replyLanguageLine(json: string): string {
   return json.split(j(MAIN_ZH_REPLY_LINE)).join(j(promptsZhTW["prompt.agent.context.replyInTheSameLanguage"]));
 }
 
+/**
+ * 2026-12-25: project conversations' system prompt gained the "# Project files" rule (project files are the deliverable;
+ * files changed outside them must be written back), right after the project instructions. Like the tool definitions it
+ * is English in every locale (AGENT_RULES_LOCALE), so in zh-TW it is the one intended addition to main's system prompt.
+ * Every scenario request is in a project conversation. JSON in, JSON out.
+ */
+function projectFilesRule(json: string): string {
+  const j = (x: string) => JSON.stringify(x).slice(1, -1);
+  const instructions = promptsZhTW["prompt.agent.context.projectInstructions"].replace("{name}", USER_TEXT[2]).replace("{instructions}", USER_TEXT[1]);
+  expect(json.includes(j(instructions))).toBe(true); // main really had it
+  return json.split(j(instructions)).join(j(`${instructions}\n\n${promptsEn["prompt.agent.context.projectFilesSync"]}`));
+}
+
+/**
+ * 2026-12-25: the assistant-name rule (never use "EdgeMind" to name the user's things) follows the base system prompt in
+ * every conversation, in English in every locale (AGENT_RULES_LOCALE): the other intended addition to main's zh-TW
+ * system prompt. Applied after replyLanguageLine (the base prompt's reply line is already this version's). JSON in, JSON out.
+ */
+function assistantNameRule(json: string): string {
+  const j = (x: string) => JSON.stringify(x).slice(1, -1);
+  const base = defaultSystemPrompt("zh-TW");
+  expect(json.includes(j(base))).toBe(true);
+  return json.split(j(base)).join(j(`${base}\n\n${promptsEn["prompt.agent.context.assistantNameRule"]}`));
+}
+
 describe("prompt catalogs", () => {
   const placeholders = (x: string) => [...new Set([...x.matchAll(/\{([\w$]+)\}/g)].map((m) => m[1]))].sort();
   /** Tool / parameter names, paths, `key=value`, {{secret:…}}, [n], JSON-ish tokens: must survive translation. */
@@ -127,10 +153,11 @@ describe("model-facing text", () => {
       }
       // everything else (system prompt, messages, tool results, request fields): main's bytes, skill text in English
       const rest = (x: any) => JSON.stringify({ ...x, tools: undefined });
-      expect(rest(b)).toBe(replyLanguageLine(skillTextToEnglish(rest(a))));
+      expect(rest(b)).toBe(projectFilesRule(assistantNameRule(replyLanguageLine(skillTextToEnglish(rest(a))))));
     }
     const sys = zhBodies[0].messages[0].content as string;
     expect(sys).toContain("你是 EdgeMind");
+    expect(sys).toContain("# Project files\nThis conversation belongs to a project."); // English in every locale
     expect(sys).toContain("# Available Skills\nWhen the task matches");
     expect(sys).not.toContain("可用的 Skills");
   });

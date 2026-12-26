@@ -187,6 +187,14 @@ export const codeRunTool: Tool = {
     required: ["language", "code"],
   },
   clientSide: (args) => args?.language === "python",
+  // Files a script writes are saved into the project by code_run itself (javascript: savedFiles / deletedFiles; python:
+  // files, uploaded by the browser). Only files it could not save (notSaved) are left outside the project.
+  fileSync: (_args, result: any) => {
+    if (!result || typeof result !== "object") return null;
+    if (Array.isArray(result.notSaved) && result.notSaved.length) return "external";
+    const n = (k: string) => (Array.isArray(result[k]) ? result[k].length : 0);
+    return n("savedFiles") + n("deletedFiles") + n("files") > 0 ? "project" : null;
+  },
   clientUnavailable: PYTHON_NEEDS_BROWSER,
   async prepareClient(args, ctx): Promise<ClientToolArgs> {
     const code = String(args?.code ?? "");

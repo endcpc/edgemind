@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { modelLabel, useWorkspace } from "@/lib/workspace";
 import { t, translateText } from "@/i18n";
@@ -73,6 +74,13 @@ export function AgentSettingsSection() {
           <div className="space-y-1.5">
             <Label>{t("agentSettings.maxStepsPerRun")}</Label>
             <Input type="number" min={1} max={200} value={s.maxSteps} onChange={(e) => setS({ ...s, maxSteps: Number(e.target.value) || 1 })} />
+          </div>
+          <div className="flex items-start gap-3 sm:col-span-2">
+            <Switch id="project-file-sync" checked={s.projectFileSync !== false} onCheckedChange={(v) => setS({ ...s, projectFileSync: v })} className="mt-0.5" />
+            <div className="space-y-0.5">
+              <Label htmlFor="project-file-sync">{t("agentSettings.projectFileSync")}</Label>
+              <p className="text-xs text-muted-foreground">{t("agentSettings.projectFileSyncHint")}</p>
+            </div>
           </div>
         </CardContent>
       </Card>

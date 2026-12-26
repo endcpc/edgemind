@@ -234,6 +234,13 @@ export const httpRequestTool: Tool = {
     pz("prompt.tools.http.sendAnyHttpRequestCall"),
   risk: "dangerous",
   nonIdempotent: true,
+  // saveResponseTo writes the response into the project (e.g. downloading a file back from a sandbox API); otherwise any
+  // method but GET / HEAD may change remote state (E2B / runner file writes, uploads …).
+  fileSync: (args) => {
+    if (typeof args?.saveResponseTo === "string" && args.saveResponseTo.trim()) return "project";
+    const m = typeof args?.method === "string" && args.method ? args.method.toUpperCase() : "GET";
+    return m === "GET" || m === "HEAD" ? null : "external";
+  },
   parameters: {
     type: "object",
     properties: {

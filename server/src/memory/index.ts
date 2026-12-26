@@ -110,6 +110,7 @@ export const messageTokens = (m: Pick<Message, "parts">) => m.parts.reduce((n, p
 function renderForSummary(rows: MessageRow[], maxChars: number, locale?: Locale): string {
   const lines: string[] = [];
   for (const r of rows) {
+    if (r.role === "system") continue; // run notices (agent/loop.ts) aren't part of the conversation's content
     for (const p of r.parts) {
       if (p.type === "text" && p.text.trim()) lines.push(pt(locale, "prompt.common.sep5", { name: r.role === "user" ? pt(locale, "prompt.common.user") : pt(locale, "prompt.memory.index.assistant"), error: p.text.trim() }));
       else if (p.type === "tool_call") lines.push(pt(locale, "prompt.memory.index.assistantCalledTool", { name: p.name, args: JSON.stringify(p.args ?? {}).slice(0, 300) }));

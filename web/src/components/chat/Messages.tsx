@@ -1,11 +1,17 @@
 import { useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Copy, FileText, Pencil, RefreshCw } from "lucide-react";
-import type { Part, PendingApprovalDTO, StoredMessageDTO, ToolInfoDTO, ApprovalDecision } from "@edgemind/shared";
+import { RUN_NOTICE_FILE_SYNC, type Part, type PendingApprovalDTO, type StoredMessageDTO, type ToolInfoDTO, type ApprovalDecision } from "@edgemind/shared";
 import { Button } from "@/components/ui/button";
 import { ApprovalCard, Markdown, Reasoning, ToolCard, type ToolState, type WaitingKind } from "./Parts";
 import type { Tree, Turn } from "@/lib/tree";
-import { siblingsOf } from "@/lib/tree";
+import { isRunNotice, siblingsOf } from "@/lib/tree";
 import { t } from "@/i18n";
+
+/** Kind of a run notice message (its text part's `notice`). */
+const noticeKind = (m: StoredMessageDTO): string | undefined => {
+  for (const p of m.parts) if (p.type === "text" && p.notice) return p.notice;
+  return undefined;
+};
 
 export interface LiveCall {
   id: string;
@@ -149,7 +155,11 @@ export function AssistantTurn(props: {
   return (
     <div className="group text-sm">
       {turn.replies.map((m) =>
-        m.role !== "assistant" ? null : (
+        isRunNotice(m) ? (
+          <div key={m.id} role="note" data-notice={noticeKind(m)} className="my-2 rounded-lg border border-sky-500/40 bg-sky-500/5 p-2 text-xs text-sky-800 dark:text-sky-300">
+            {noticeKind(m) === RUN_NOTICE_FILE_SYNC ? t("messages.fileSyncNotice") : t("messages.systemNotice")}
+          </div>
+        ) : m.role !== "assistant" ? null : (
           <div key={m.id}>
             {m.parts.map((p, i) => {
               if (p.type === "reasoning") return <Reasoning key={i} text={p.text} redacted={!!p.redacted && !p.text} />;

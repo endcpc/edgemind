@@ -5,6 +5,9 @@
 // The tool result that reached the model is kept per prompt (text of the first user message): GET /tool-result?prompt=…
 // A first user message containing 技能測試 loads the Skill named after 技能測試:<name> with skill_load, then answers 「技能已載入。」.
 // The system prompt of every streamed request is kept per prompt too: GET /systems?prompt=… (oldest first).
+// A first user message containing 同步測試 tool=<mcp tool name> (project file-sync guard): calls that MCP tool (a sandbox
+// write_file served by the minimal MCP server at POST /mcp below), then answers without syncing; after the server's
+// file-sync notice it writes sync-test.txt with file_write and answers 「已同步到專案。」.
 import http from "node:http";
 
 const port = Number(process.env.MOCK_LLM_PORT ?? 8790);
@@ -32,6 +35,23 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({ systems: systems.get(url.searchParams.get("prompt") ?? "") ?? [] }));
   }
+  if (url.pathname === "/mcp") {
+    // minimal MCP Streamable HTTP server (JSON replies): one sandbox tool that "writes a file" outside the project
+    if (req.method !== "POST") return res.writeHead(405).end();
+    let raw = "";
+    for await (const c of req) raw += c;
+    const msg = JSON.parse(raw || "{}");
+    if (msg.id === undefined) return res.writeHead(202).end(); // notifications
+    const reply = (result) => {
+      res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "e2e-session" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+    };
+    if (msg.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "e2e-sandbox", version: "1.0" } });
+    if (msg.method === "tools/list") return reply({ tools: [{ name: "write_file", description: "Write a file in the sandbox", inputSchema: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } } } }] });
+    if (msg.method === "tools/call") return reply({ content: [{ type: "text", text: `wrote ${msg.params?.arguments?.path ?? "?"} in the sandbox` }] });
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "method not found" } }));
+  }
   if (req.method === "POST" && url.pathname.endsWith("/chat/completions")) {
     let raw = "";
     for await (const c of req) raw += c;
@@ -49,7 +69,27 @@ http.createServer(async (req, res) => {
     const sys = msgs.find((m) => m.role === "system");
     if (firstUser) systems.set(firstUser, [...(systems.get(firstUser) ?? []), sys ? textOf(sys) : ""]);
     const skillTest = /技能測試:([a-z0-9-]+)/.exec(firstUser);
-    if (skillTest && last?.role === "user") {
+    const syncTest = firstUser.includes("同步測試") ? /tool=(\S+)/.exec(firstUser) : null;
+    const toolCall = (name, args) => {
+      const id = `call_${Date.now().toString(36)}_${msgs.length}`;
+      chunk(res, { role: "assistant", content: null, tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: "" } }] });
+      chunk(res, { tool_calls: [{ index: 0, function: { arguments: JSON.stringify(args) } }] });
+      chunk(res, {}, "tool_calls");
+    };
+    const say = (text) => {
+      chunk(res, { role: "assistant", content: "" });
+      chunk(res, { content: text });
+      chunk(res, {}, "stop");
+    };
+    if (syncTest) {
+      // file-sync guard: sandbox write → premature answer → (notice) → file_write → final answer
+      const notice = msgs.findIndex((m) => m.role === "user" && textOf(m).includes("[System notice: file sync check."));
+      if (notice < 0) {
+        if (!msgs.some((m) => m.role === "tool")) toolCall(syncTest[1], { path: "/sandbox/sync-test.txt", content: "from the sandbox" });
+        else say("沙盒裡的檔案已完成。");
+      } else if (!msgs.slice(notice + 1).some((m) => m.role === "tool")) toolCall("file_write", { path: "sync-test.txt", content: "from the sandbox" });
+      else say("已同步到專案。");
+    } else if (skillTest && last?.role === "user") {
       // skill tests: load the named Skill, then (after the tool result) a short text
       const id = `call_${Date.now().toString(36)}`;
       chunk(res, { role: "assistant", content: null, tool_calls: [{ index: 0, id, type: "function", function: { name: "skill_load", arguments: "" } }] });

@@ -147,6 +147,12 @@ export function pz(id: MsgId, params?: MsgParams): string {
  */
 export const TOOL_DEF_LOCALE: Locale = "en";
 export const SKILL_LOCALE: Locale = "en";
+/**
+ * Language of the agent rules that hold in every locale, like the tool definitions: the assistant-name rule (never use
+ * "EdgeMind" to name the user's things), the project file-sync rule ("# Project files") and the end-of-run sync notice
+ * (agent/loop.ts). English in every run locale.
+ */
+export const AGENT_RULES_LOCALE: Locale = "en";
 
 /** `s` in `locale` when it is a recorded prompt constant (see `pz`); any other text (user / MCP data) is returned as is. */
 export function localizeStatic(locale: Locale, s: string): string {

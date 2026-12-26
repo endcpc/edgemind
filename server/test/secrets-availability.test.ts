@@ -200,9 +200,12 @@ describe("e2b-sandbox flow vs allowed domains", () => {
         { id: "w1", name: "http_request", args: { method: "POST", url: "https://sandbox.e2b.app/execute", headers: { "X-API-Key": "{{secret:E2B_API_KEY}}" } } },
       ]),
       textReply("結果是 2"),
+      // project conversation: the sandbox calls (POST / DELETE) after the last project write get the one file-sync notice
+      textReply("沒有需要同步的專案檔案"),
     ];
     const r = await h.chat({ content: "用 E2B 跑 print(1+1)", projectId: pid, permissionMode: "full" });
     expect(lastEvent(r.events)).toMatchObject({ status: "completed" });
+    expect(r.events.filter((e) => e.type === "message" && e.message.role === "system")).toHaveLength(1);
     const [skill] = toolResults(h.llmBodies[1]);
     expect(skill.instructions).toContain("with the allowed domain `api.e2b.app`");
     expect(skill.instructions).toContain("so no secret is needed there");
