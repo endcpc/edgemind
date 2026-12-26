@@ -77,6 +77,7 @@ export async function generateImage(ctx: ToolContext, t: ProbeTarget, model: str
 export const imageGenerateTool: Tool = {
   name: "image_generate",
   fileSync: () => "project", // saved straight into the project files
+  planGate: () => true,
   description: pz("prompt.tools.image.generateAnImageWithThe"),
   parameters: {
     type: "object",

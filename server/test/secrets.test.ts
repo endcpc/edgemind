@@ -8,7 +8,7 @@ import { Harness, callsReply, lastEvent, runIdOf, textReply } from "./harness";
 import { S3Mock } from "./s3-mock";
 
 const s3 = new S3Mock();
-const h = new Harness({ deps: { s3Fetch: s3.fetch } });
+const h = new Harness({ guardsOff: true, deps: { s3Fetch: s3.fetch } });
 const VALUE = "sk-live-SUPER-secret-9f8e7d6c";
 const dns: Record<string, string[]> = { "api.example.com": ["93.184.216.34"], "other.example.org": ["93.184.216.35"], "cdn.example.com": ["93.184.216.36"], "internal.example.com": ["10.1.2.3"] };
 const hits: { url: string; headers: Record<string, string>; body: string | null }[] = [];

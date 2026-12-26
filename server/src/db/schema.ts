@@ -120,6 +120,8 @@ export const projects = pgTable("projects", {
   enabledSkills: jsonb("enabled_skills").$type<string[]>(),
   enabledMcpServers: jsonb("enabled_mcp_servers").$type<string[]>(),
   enabledTools: jsonb("enabled_tools").$type<string[]>(),
+  /** Task planning override (off | auto | always); null = the global setting `task_planning`. */
+  taskPlanning: text("task_planning"),
   archived: boolean("archived").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -141,7 +143,7 @@ export const conversations = pgTable("conversations", {
   /** The leaf message of the active branch. */
   activeLeafId: uuid("active_leaf_id"),
   /** The model's own task list (todo tool). */
-  todos: jsonb("todos").$type<{ content: string; status: string }[]>(),
+  todos: jsonb("todos").$type<{ id?: string; content: string; status: string; verification?: string }[]>(),
   /**
    * Skills loaded with skill_load in this conversation (oldest first): their SKILL.md is injected into the system prompt
    * on every step ("# Active Skills"), so it survives compaction and later runs. Keyed by skill id (renames follow).

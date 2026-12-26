@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { FolderInput, FolderMinus, Loader2, MessageSquare, MessageSquarePlus, Pin, Play, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { PERMISSION_MODES, PERMISSION_MODE_LABELS, type ConversationDTO, type PermissionMode, type ProjectDTO } from "@edgemind/shared";
+import { PERMISSION_MODES, PERMISSION_MODE_LABELS, type ConversationDTO, type PermissionMode, type ProjectDTO, type TaskPlanning } from "@edgemind/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -206,6 +206,7 @@ function ProjectSettings({ p, onSaved, onDelete }: { p: ProjectDTO; onSaved(p: P
   const [instructions, setInstructions] = useState(p.instructions ?? "");
   const [model, setModel] = useState(p.defaultModelId ?? "");
   const [mode, setMode] = useState<string>(p.permissionMode ?? "");
+  const [planning, setPlanning] = useState<string>(p.taskPlanning ?? "");
   const [busy, setBusy] = useState(false);
 
   async function save() {
@@ -213,7 +214,7 @@ function ProjectSettings({ p, onSaved, onDelete }: { p: ProjectDTO; onSaved(p: P
     try {
       const r = await api<ProjectDTO>(`/projects/${p.id}`, {
         method: "PATCH",
-        body: { name, description: description || null, instructions: instructions || null, defaultModelId: model || null, permissionMode: (mode || null) as PermissionMode | null },
+        body: { name, description: description || null, instructions: instructions || null, defaultModelId: model || null, permissionMode: (mode || null) as PermissionMode | null, taskPlanning: (planning || null) as TaskPlanning | null },
       });
       onSaved(r);
       await ws.refreshProjects();
@@ -250,6 +251,16 @@ function ProjectSettings({ p, onSaved, onDelete }: { p: ProjectDTO; onSaved(p: P
               <option value="">{t("project.inheritGlobalSetting")}</option>
               {PERMISSION_MODES.map((m) => <option key={m} value={m}>{translateText(PERMISSION_MODE_LABELS[m])}</option>)}
             </NativeSelect>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="project-task-planning">{t("project.taskPlanning")}</Label>
+            <NativeSelect id="project-task-planning" value={planning} onChange={(e) => setPlanning(e.target.value)}>
+              <option value="">{t("project.taskPlanningInherit")}</option>
+              <option value="off">{t("agentSettings.planningOff")}</option>
+              <option value="auto">{t("agentSettings.planningAuto")}</option>
+              <option value="always">{t("agentSettings.planningAlways")}</option>
+            </NativeSelect>
+            <p className="text-xs text-muted-foreground">{t("project.taskPlanningHint")}</p>
           </div>
         </div>
         <div className="flex justify-between">

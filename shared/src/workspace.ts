@@ -37,6 +37,8 @@ export interface ProjectDTO {
   enabledSkills: string[] | null;
   /** null = every enabled MCP server; else server ids. */
   enabledMcpServers: string[] | null;
+  /** Task planning override; null = the global setting (AgentSettingsDTO.taskPlanning). */
+  taskPlanning: TaskPlanning | null;
   archived: boolean;
   createdAt: string;
   updatedAt: string;
@@ -52,6 +54,7 @@ export interface ProjectInput {
   enabledTools?: string[] | null;
   enabledSkills?: string[] | null;
   enabledMcpServers?: string[] | null;
+  taskPlanning?: TaskPlanning | null;
   archived?: boolean;
 }
 
@@ -98,6 +101,41 @@ export interface AgentSettingsDTO {
    * sync files it changed outside the project (MCP, http_request …) back into them. Default true.
    */
   projectFileSync: boolean;
+  /**
+   * Task planning: `off` = no plan gate; `auto` (default) = state-changing calls (project file writes, http_request
+   * writes, MCP tools not marked read-only, browser-side tools, code_run, agent_delegate, image generation) need a plan
+   * written with todo in this run first; `always` = every tool that isn't read-only needs it. Projects can override it.
+   */
+  taskPlanning: TaskPlanning;
+  /** Pause interactive runs after their first plan for the user's review (approve / describe changes). Default false. */
+  planApproval: boolean;
+  /** The four agent guards, each default true. */
+  guards: GuardSettings;
+}
+
+export const TASK_PLANNING_MODES = ["off", "auto", "always"] as const;
+export type TaskPlanning = (typeof TASK_PLANNING_MODES)[number];
+export const DEFAULT_TASK_PLANNING: TaskPlanning = "auto";
+
+export interface GuardSettings {
+  /** Overwriting / editing an existing project file needs a read of it (or the model's own write) first. */
+  readBeforeWrite: boolean;
+  /** Refuse writes that shrink a file a lot or contain placeholder lines unless allowShrink + reason are given. */
+  truncation: boolean;
+  /** Block a call that keeps failing the same way. */
+  repeatedFailures: boolean;
+  /** After changing a code / config file, verify it before finishing. */
+  verifyChanges: boolean;
+}
+export const DEFAULT_GUARDS: GuardSettings = { readBeforeWrite: true, truncation: true, repeatedFailures: true, verifyChanges: true };
+
+/** One to-do item of the model's plan (the `todo` tool; GET /conversations/:id/messages `todos`). */
+export interface TodoItemDTO {
+  id?: string;
+  content: string;
+  status: "pending" | "in_progress" | "done";
+  /** How a done item was verified. */
+  verification?: string;
 }
 
 export interface FileDTO {

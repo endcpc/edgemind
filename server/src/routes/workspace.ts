@@ -21,7 +21,7 @@ import { conversations, messages, models, projects, providers } from "../db/sche
 import { BadInput } from "../lib/errors";
 import type { Database } from "../db/client";
 import { queryTerms, toTsqueryLiteral, toTsvectorLiteral } from "../lib/textsearch";
-import { DEFAULT_FULL_CAPS, DEFAULT_MAX_STEPS, getProjectFileSync, getSetting, normalizeCaps, setSetting } from "../lib/settings";
+import { DEFAULT_FULL_CAPS, DEFAULT_MAX_STEPS, getGuards, getPlanApproval, getProjectFileSync, getSetting, getTaskPlanning, isTaskPlanning, normalizeCaps, normalizeGuards, setSetting } from "../lib/settings";
 import { isPermissionMode } from "../agent/permissions";
 import { builtinRegistry } from "../agent/tools";
 import { loadBranch } from "../agent/context";
@@ -59,6 +59,7 @@ const projDTO = (r: ProjRow, conversationCount?: number): ProjectDTO => ({
   enabledTools: r.enabledTools ?? null,
   enabledSkills: r.enabledSkills ?? null,
   enabledMcpServers: r.enabledMcpServers ?? null,
+  taskPlanning: isTaskPlanning(r.taskPlanning) ? r.taskPlanning : null,
   archived: r.archived,
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
@@ -339,6 +340,10 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
         throw new BadInput(lmsg("workspace.enabledmcpserversMustBeAnArray"));
       out.enabledMcpServers = body.enabledMcpServers === null ? null : [...new Set<string>(body.enabledMcpServers)];
     }
+    if (body.taskPlanning !== undefined) {
+      if (body.taskPlanning !== null && !isTaskPlanning(body.taskPlanning)) throw new BadInput(lmsg("workspace.unknownTaskPlanningMode"));
+      out.taskPlanning = body.taskPlanning;
+    }
     if (body.archived !== undefined) out.archived = !!body.archived;
     return out;
   }
@@ -424,6 +429,9 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
       modelPrices: (await getSetting(database, "model_prices")) ?? {},
       titleModelId: await usableModelId(database, await getSetting(database, "title_model_id")),
       projectFileSync: await getProjectFileSync(database),
+      taskPlanning: await getTaskPlanning(database),
+      planApproval: await getPlanApproval(database),
+      guards: await getGuards(database),
     };
     return c.json(out);
   });
@@ -441,6 +449,18 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
     if (body.projectFileSync !== undefined) {
       if (typeof body.projectFileSync !== "boolean") throw new BadInput(lmsg("common.malformedRequest"));
       await setSetting(database, "project_file_sync", body.projectFileSync);
+    }
+    if (body.taskPlanning !== undefined) {
+      if (!isTaskPlanning(body.taskPlanning)) throw new BadInput(lmsg("workspace.unknownTaskPlanningMode"));
+      await setSetting(database, "task_planning", body.taskPlanning);
+    }
+    if (body.planApproval !== undefined) {
+      if (typeof body.planApproval !== "boolean") throw new BadInput(lmsg("common.malformedRequest"));
+      await setSetting(database, "plan_approval", body.planApproval);
+    }
+    if (body.guards !== undefined) {
+      if (!body.guards || typeof body.guards !== "object" || Object.values(body.guards).some((v) => typeof v !== "boolean")) throw new BadInput(lmsg("common.malformedRequest"));
+      await setSetting(database, "guards", normalizeGuards({ ...(await getGuards(database)), ...body.guards }));
     }
     if (body.fullModeCaps !== undefined) await setSetting(database, "full_mode_caps", normalizeCaps(body.fullModeCaps));
     if (body.modelPrices !== undefined) {

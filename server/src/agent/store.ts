@@ -1,5 +1,6 @@
 /** Run persistence helpers: leases, step log, checkpoints, messages. */
 import type { Locale } from "../i18n";
+import type { GuardState } from "./guards";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { toTsvectorLiteral } from "../lib/textsearch";
 import type { Part, RunStatus, StoredMessageDTO } from "../../../shared/src/index";
@@ -14,6 +15,8 @@ export interface PendingTools {
   results: Record<string, { result: unknown; isError?: boolean }>;
   /** callId → JSON parse error of the model's arguments. */
   argErrors?: Record<string, string>;
+  /** Calls answered by a guard refusal or a permission denial (never counted as failures by the repeated-failure guard). */
+  refused?: string[];
 }
 
 export interface RunOptions {
@@ -54,6 +57,10 @@ export interface Checkpoint {
    * also across segments / resumes / 繼續執行).
    */
   fileSync?: FileSyncState;
+  /** Task planning / guard state of this run (agent/guards.ts). Absent ⇒ nothing recorded yet. */
+  guards?: GuardState;
+  /** Set for interactive turns (POST /api/chat): only these may pause for a plan review. */
+  interactive?: boolean;
 }
 
 export interface FileSyncState {

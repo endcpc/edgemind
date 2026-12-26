@@ -5,7 +5,7 @@ import { createApp } from "../src/app";
 import type { AppDeps, Platform } from "../src/context";
 import { parseSse } from "../src/llm";
 import type { ToolRegistry } from "../src/agent/tools";
-import { createTestDatabase, testEnv, TestClient } from "./helpers";
+import { createTestDatabase, GUARDS_OFF, testEnv, TestClient } from "./helpers";
 import { sseResponse } from "./llm-helpers";
 
 export type Reply = { sse: string };
@@ -29,7 +29,8 @@ export class Harness {
   routes: Route[] = [];
   outbound: { url: string; init: RequestInit }[] = [];
 
-  constructor(private opts: { tools?: ToolRegistry; deps?: Partial<AppDeps>; autoExtract?: boolean } = {}) {}
+  /** `guardsOff`: task planning and the guards off (GUARDS_OFF) for suites that test something else. */
+  constructor(private opts: { tools?: ToolRegistry; deps?: Partial<AppDeps>; autoExtract?: boolean; guardsOff?: boolean } = {}) {}
 
   fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
@@ -80,6 +81,7 @@ export class Harness {
     this.modelRowId = m.body[0].id;
     // Auto memory extraction would consume scripted LLM replies in the background; tests opt in explicitly.
     if (!this.opts.autoExtract) expect((await c.req("PUT", "/settings/memory", { autoExtract: false })).status).toBe(200);
+    if (this.opts.guardsOff) expect((await c.req("PUT", "/settings/agent", GUARDS_OFF)).status).toBe(200);
   }
 
   async teardown() {

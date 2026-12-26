@@ -70,7 +70,7 @@ export function isEmptyResult(v: unknown): boolean {
 export type ToolState = "streaming" | "running" | "waiting" | "paused" | "interrupted" | "done" | "error";
 export type WaitingKind = PendingApprovalDTO["kind"];
 
-const WAITING_LABEL: Record<NonNullable<WaitingKind>, string> = { approval: t("common.awaitingApproval"), question: t("parts.awaitingAnswer"), client: t("parts.waitingForTheBrowser") };
+const WAITING_LABEL: Record<NonNullable<WaitingKind>, string> = { approval: t("common.awaitingApproval"), question: t("parts.awaitingAnswer"), client: t("parts.waitingForTheBrowser"), plan: t("todo.waitingReview") };
 
 export function ToolCard(props: { name: string; args: unknown; argsText?: string; result?: unknown; state: ToolState; risk?: RiskLevel | "unknown"; waitingKind?: WaitingKind }) {
   const [open, setOpen] = useState(false);

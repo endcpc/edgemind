@@ -241,6 +241,10 @@ export const httpRequestTool: Tool = {
     const m = typeof args?.method === "string" && args.method ? args.method.toUpperCase() : "GET";
     return m === "GET" || m === "HEAD" ? null : "external";
   },
+  planGate: (args) => {
+    const m = typeof args?.method === "string" && args.method ? args.method.toUpperCase() : "GET";
+    return !(m === "GET" || m === "HEAD");
+  },
   parameters: {
     type: "object",
     properties: {

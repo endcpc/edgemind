@@ -46,6 +46,7 @@ EdgeMind is a **single-user, self-hosted, serverless** AI agent workspace that f
 
 - Agent loop: parallel tool calls, a step cap, every step persisted to the database (survives disconnects; a pending approval can wait until tomorrow).
 - **Project file sync reminder** (on by default, Settings → Agent & permissions): in project conversations, when the model changed files outside the project (MCP tools, `http_request` …) and is about to finish without writing them back, it is reminded once to sync them into the project files (or say why it can't). See [docs/configuration.md](docs/configuration.md).
+- **Planning and guards** (Settings → Agent & permissions → Planning and guards; projects can override task planning): with task planning on `auto` (default), state-changing calls (project file writes, `http_request` writes, MCP tools not marked read-only, browser-side tools, `code_run`, `agent_delegate`, image generation) are refused until the run wrote a plan with `todo`; `always` gates every tool that isn't read-only. Optional plan approval pauses a chat after its first plan for you to approve or describe changes (scheduled, console and API runs never pause). Four guards, each on by default: read before overwrite / edit, a truncation guard (big shrinks or `// ... rest unchanged` placeholders need `allowShrink` + `reason`), repeated-failure blocking, and verify-after-change. One end-of-run check merges open plan items, unverified changes and the file sync reminder into a single notice (at most 2 per run). A To-do panel above the composer follows the plan live. Guards never conflict: one precedence order, and any guard a run can't satisfy switches itself off for that run. See [docs/configuration.md](docs/configuration.md).
 - **Permissions**: five modes (Read-only / Plan, Normal, Auto-edit, Full access, Custom), set globally, per project or per conversation; each prompt offers "Allow once / Always allow in this conversation / Deny"; every tool call goes to an audit log.
 - Built-in tools (tool definitions are always sent to the model in English, whatever the UI language):
 
@@ -62,7 +63,7 @@ EdgeMind is a **single-user, self-hosted, serverless** AI agent workspace that f
 | `http_request` | Any HTTP API; `{{secret:NAME}}` is filled in server-side | Dangerous |
 | `image_generate` | Image generation (OpenAI-compatible, Gemini, Workers AI), saved to the project | Write |
 | `subagent` | Dispatch a read-only sub-agent with an isolated context | Read |
-| `todo` / `ask_user` | The model's own to-do list; ask you a question mid-run | Read |
+| `todo` / `ask_user` | The model's own to-do list (items with optional id and verification; at most one in progress; done needs a verification; compact `update` by id or index); ask you a question mid-run | Read |
 
 ### Knowledge base (RAG)
 

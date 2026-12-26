@@ -2,6 +2,26 @@
 
 ## 未發布
 
+## 0.3.0（2026-12-25）
+
+- **任務規劃與防護（planning + guards）**：讓 Agent 照計畫做事，並在權限提示之前擋下常見的錯誤。全部設定在 設定 → Agent 與權限 →「規劃與防護」（`PUT /api/settings/agent { taskPlanning, planApproval, guards }`，`settings` 的 `task_planning`／`plan_approval`／`guards`），詳見 docs/configuration.md。
+  - **任務規劃**：`off`／`auto`（預設）／`always`，專案可覆寫（新欄位 `projects.task_planning`，`null` = 沿用全域，migration `0016_task_planning`，`ProjectDTO.taskPlanning`，專案 → 設定新增「任務規劃」）。
+  - **計畫閘門**：會改變狀態的呼叫在這次執行用 `todo` 寫出計畫前，以英文工具錯誤拒絕。`auto`：寫入／編輯／刪除專案檔案、不是 GET／HEAD 的 `http_request`、沒有標註唯讀的 MCP 工具、在瀏覽器執行的工具、`code_run`、`agent_delegate`、`image_generate`（工具新增 `planGate(args)` 宣告）；`always`：所有不是唯讀的工具。唯讀工具、`todo`、`ask_user` 一律不擋；`todo` 在同一批中最先執行。之前的執行留下未完成的計畫時，要在這次執行重新送出或更新才算數。
+  - **計畫審閱**：全域開關，預設關閉。開啟後互動對話在第一份計畫後暫停，顯示審閱卡片（核准／說明要修改的地方，新端點 `POST /api/runs/:id/plan`，待處理項目新增 `kind: "plan"`），同一批中會改變狀態的呼叫先暫緩；要求修改時暫緩的呼叫以錯誤回覆，修改後的計畫再審閱一次。排程、主控臺、A2A 與 Agent API 的執行一律不暫停（checkpoint 新增 `interactive`，只有 `POST /api/chat` 會設定）。
+  - **系統提示**：任務規劃開啟時加上英文的「# Task planning」規則；計畫還有未完成項目時加上「# Current plan」，計畫來自之前的執行、尚未確認時附註說明。任務規劃為 `off` 時系統提示與 0.2.0 相同。
+  - **防護 1：先讀再覆寫**：覆寫或編輯既有專案檔案前，對話中尚未壓縮的部分必須讀過它（或模型自己寫過）。
+  - **防護 2：截斷防護**：超過 2 KB 的檔案縮小到一半以下，或含有「`// ... rest unchanged`」這類佔位行時拒絕，除非帶 `allowShrink: true` 與 `reason`（`file_write`／`file_edit` 新增這兩個參數）；與防護 1 同時觸發時只回一則合併的錯誤。
+  - **防護 3：重複失敗**：同一個呼叫失敗 3 次後擋下；同一個工具連續 3 次以相同錯誤失敗時擋下，直到任何呼叫成功。防護的拒絕與權限拒絕不算失敗；`todo`、`ask_user`、`file_read`、`file_list` 永遠不擋。
+  - **防護 4：驗證修改**：改了程式碼或設定檔後，結束前必須驗證（之後的 `code_run`、`http_request`、MCP 呼叫，或用 `file_read` 讀回該檔案）。
+  - **防護不會互相衝突**（使用者要求）：每個呼叫依單一優先順序檢查（可用性 → `ask_user`／`todo` → 計畫閘門 → 審閱暫緩 → 檔案防護 → 重複失敗 → 權限），全部在權限提示之前。執行結束前把未完成的計畫項目、未驗證的修改與既有的專案檔案同步提醒合併成**一則**通知（新的通知種類 `run_check`），每次執行共用 **2 則**額度，而且只在步數上限還留有一步時才加；只有檔案同步時與 0.2.0 的通知完全相同；額度用完仍有未完成事項時，聊天中顯示摘要（`run_summary`），不傳給模型。某項防護要求的動作在這次執行做不到時（Plan 權限模式、`todo`／`file_read` 被停用或拒絕、沒有專案），這次執行自動關閉它。
+  - **`todo` 工具升級**：項目新增選填的 `id` 與 `verification`；同時最多一項 `in_progress`；`done` 必須有 `verification`；新增依 `id` 或從 1 起算序號的精簡 `update` 形式；0.2.0 存下的清單照常讀取。`GET /api/conversations/:id/messages` 新增 `todos` 欄位。
+  - **介面**：輸入框上方新增「待辦清單 n/m」面板（進行中轉圈、完成打勾，點完成的項目看驗證方式，即時跟著工具結果更新，重新整理後由 `todos` 重建，全部完成時收合）；`todo` 呼叫改顯示為精簡卡片（「已更新待辦清單 1/3」），不再顯示原始 JSON；計畫審閱卡片；執行結束前檢查與摘要的通知依介面語言顯示；設定新增「規劃與防護」卡片。
+  - 介面文字經 `t()`（zh-TW 與 en 同步），伺服器訊息經 `lmsg()`，提示與工具錯誤經 `pz()`／`pt()` 提示目錄（`prompts.en.ts` 與 `prompts.zh-TW.ts` 的 id 一致），送給模型的規則、通知與工具錯誤一律英文，沒有提示寫死回答語言。
+  - **測試**：新增 `server/test/guards.test.ts`（含 48 種組合的不卡死矩陣：任務規劃 off／auto／always × 計畫審閱 開／關 × 防護 開／關 × 全部權限／Plan 模式 × 步數上限 25／3，聽話的模型都在有限步數內結束，`todo`／`file_read`／`ask_user` 從不被擋）、`web/src/lib/todos.test.ts`、`e2e/planning.spec.ts`（mock LLM 的「規劃測試」情境）。與規劃無關的既有測試改用 `GUARDS_OFF`（`Harness` 的 `guardsOff` 選項、e2e 的 `ensureSetup` 預設）關閉規劃與防護，不放寬斷言。
+- **行為變更**：
+  - **子代理不能呼叫 `todo`**：`subagent` 的工具清單不再包含 `todo`，直接呼叫也會回錯誤，待辦清單只由主要 Agent 維護。
+  - **標成完成需要驗證方式**：`todo` 把項目標成 `done` 時必須附 `verification`，**即使任務規劃關閉也一樣**。
+
 ## 0.2.0（2026-12-25）
 
 - **介面顯示版本號與「是否為最新版」**：回報「介面看不到版本號，不知道部署的是不是最新版，又不想每次都打開部署平台確認」。改為：

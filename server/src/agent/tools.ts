@@ -94,6 +94,13 @@ export interface Tool {
    * null / absent = neither (read-only tools, memory, todo …). A client-side tool without it counts as "external".
    */
   fileSync?(args: any, result: unknown): FileSyncEffect;
+  /**
+   * Task planning (agent/guards.ts): this call changes state, so with planning `auto` it needs a plan written with todo
+   * in this run first (project file writes, http_request writes, MCP tools not marked read-only, code_run,
+   * agent_delegate, image generation). Client-side calls count too. With planning `always`, every tool whose risk
+   * isn't `read` needs a plan as well.
+   */
+  planGate?(args: any): boolean;
   /** Permission-relevant targets of a call. Default: `path`/`paths`/`url`/`urls` args. */
   targets?(args: any): ToolTargets;
   execute(args: any, ctx: ToolContext): Promise<unknown>;

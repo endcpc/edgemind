@@ -8,7 +8,7 @@ import { parseSse } from "../src/llm";
 import { builtinRegistry, type Tool } from "../src/agent/tools";
 import { MAX_DEADLINE_RETRIES, runSegment, type AgentEnv } from "../src/agent/loop";
 import { decodeKey32 } from "../src/env";
-import { createTestDatabase, testEnv, TestClient } from "./helpers";
+import { createTestDatabase, GUARDS_OFF, testEnv, TestClient } from "./helpers";
 import { sseResponse } from "./llm-helpers";
 
 // ---------------- scripted OpenAI-compatible mock provider ----------------
@@ -133,6 +133,7 @@ beforeAll(async () => {
   const m = await c.req("PUT", `/providers/${p.body.id}/models`, { models: [{ modelId: "mock-1", capabilities: { tools: true } }] });
   modelRowId = m.body[0].id;
   expect((await c.req("PUT", "/settings/memory", { autoExtract: false })).status).toBe(200);
+  expect((await c.req("PUT", "/settings/agent", GUARDS_OFF)).status).toBe(200);
 });
 afterAll(async () => t?.drop());
 beforeEach(async () => {

@@ -23,7 +23,22 @@ export async function api<T = any>(page: Page, path: string, method = "GET", bod
  * The UI defaults to English; the specs written against the zh-TW wording pin zh-TW (this browser and the deployment)
  * through `locale` (default "zh-TW"). Pass `{ locale: null }` to leave the language alone (i18n.spec.ts).
  */
-export async function ensureSetup(page: Page, opts: { locale?: "zh-TW" | "en" | null } = {}): Promise<string> {
+/**
+ * Agent settings that turn task planning and every guard off (0.3.0). Specs that test something else run with these
+ * (ensureSetup's default) instead of weakening their assertions; planning.spec.ts passes `guards: "on"`.
+ */
+export const GUARDS_OFF = {
+  taskPlanning: "off",
+  planApproval: false,
+  guards: { readBeforeWrite: false, truncation: false, repeatedFailures: false, verifyChanges: false },
+};
+export const GUARDS_DEFAULT = {
+  taskPlanning: "auto",
+  planApproval: false,
+  guards: { readBeforeWrite: true, truncation: true, repeatedFailures: true, verifyChanges: true },
+};
+
+export async function ensureSetup(page: Page, opts: { locale?: "zh-TW" | "en" | null; guards?: "on" | "off" } = {}): Promise<string> {
   const locale = opts.locale === undefined ? "zh-TW" : opts.locale;
   if (locale) await page.addInitScript((l) => { if (!localStorage.getItem("em-locale")) localStorage.setItem("em-locale", l); }, locale);
   await page.goto("/");
@@ -35,6 +50,7 @@ export async function ensureSetup(page: Page, opts: { locale?: "zh-TW" | "en" | 
   let prov = provs.find((p) => p.name === "Mock LLM");
   if (!prov) prov = await api(page, "/providers", "POST", { type: "llm", kind: "openai", name: "Mock LLM", baseUrl: `${MOCK_LLM}/v1` });
   const models: any[] = await api(page, `/providers/${prov.id}/models`, "PUT", { models: [{ modelId: "mock-model", capabilities: { tools: true } }] });
+  await api(page, "/settings/agent", "PUT", opts.guards === "on" ? GUARDS_DEFAULT : GUARDS_OFF);
   await page.goto("/");
   if (locale === null) {
     // A browser with no language of its own adopts the deployment's (adoptDeploymentLocale, which needs the session, so

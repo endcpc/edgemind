@@ -8,7 +8,7 @@ import { S3Mock } from "./s3-mock";
 import { createHash } from "node:crypto";
 
 const s3 = new S3Mock();
-const h = new Harness({ deps: { s3Fetch: s3.fetch } });
+const h = new Harness({ guardsOff: true, deps: { s3Fetch: s3.fetch } });
 let pid: string;
 
 /** Tool results of the latest step (the trailing tool messages of a request). */
@@ -312,12 +312,13 @@ describe("ask_user and todo", () => {
 
   it("todo stores the plan on the conversation", async () => {
     h.script = [
-      callsReply([{ id: "t1", name: "todo", args: { items: [{ content: "查資料", status: "done" }, { content: "寫報告", status: "in_progress" }] } }]),
+      callsReply([{ id: "t1", name: "todo", args: { items: [{ content: "查資料", status: "done", verification: "讀過三份來源" }, { content: "寫報告", status: "in_progress" }] } }]),
       callsReply([{ id: "t2", name: "todo", args: {} }]),
       textReply("ok"),
     ];
     await h.chat({ content: "計畫" });
     expect(toolMsgs(h.llmBodies[1])[0]).toMatchObject({ ok: true, progress: "1/2" });
     expect(toolMsgs(h.llmBodies[2])[0].items).toHaveLength(2);
+    expect(toolMsgs(h.llmBodies[2])[0].items[0]).toEqual({ content: "查資料", status: "done", verification: "讀過三份來源" });
   });
 });

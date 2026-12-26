@@ -206,6 +206,7 @@ export function mcpTool(server: McpServerRow, tool: McpToolRow, locale?: Locale)
     parameters: (tool.inputSchema as Record<string, unknown>) ?? { type: "object", properties: {} },
     risk: tool.riskLevel as RiskLevel,
     fileSync: () => (mcpReadOnly(tool) ? null : "external"),
+    planGate: () => !mcpReadOnly(tool),
     async execute(args, ctx) {
       const fresh = (await ctx.database.db.select().from(mcpServers).where(eq(mcpServers.id, server.id)).limit(1))[0] ?? server;
       const r = await withClient(ctx.database, ctx.encKey, ctx.fetch, fresh, (c) => c.callTool(tool.name, args ?? {}), { signal: ctx.signal, timeoutMs: 50_000 });

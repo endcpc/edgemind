@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PERMISSION_MODES, PERMISSION_MODE_LABELS, type AgentSettingsDTO, type PermissionMode } from "@edgemind/shared";
+import { DEFAULT_GUARDS, PERMISSION_MODES, PERMISSION_MODE_LABELS, type AgentSettingsDTO, type GuardSettings, type PermissionMode, type TaskPlanning } from "@edgemind/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,14 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { modelLabel, useWorkspace } from "@/lib/workspace";
-import { t, translateText } from "@/i18n";
+import { t, translateText, type MessageKey } from "@/i18n";
+
+const GUARD_KEYS: { key: keyof GuardSettings; label: MessageKey; hint: MessageKey }[] = [
+  { key: "readBeforeWrite", label: "agentSettings.guardReadBeforeWrite", hint: "agentSettings.guardReadBeforeWriteHint" },
+  { key: "truncation", label: "agentSettings.guardTruncation", hint: "agentSettings.guardTruncationHint" },
+  { key: "repeatedFailures", label: "agentSettings.guardRepeatedFailures", hint: "agentSettings.guardRepeatedFailuresHint" },
+  { key: "verifyChanges", label: "agentSettings.guardVerifyChanges", hint: "agentSettings.guardVerifyChangesHint" },
+];
 
 const numOrNull = (s: string) => (s.trim() === "" || Number(s) <= 0 ? null : Number(s));
 
@@ -82,6 +89,36 @@ export function AgentSettingsSection() {
               <p className="text-xs text-muted-foreground">{t("agentSettings.projectFileSyncHint")}</p>
             </div>
           </div>
+        </CardContent>
+      </Card>
+      <Card data-testid="planning-guards">
+        <CardHeader><CardTitle>{t("agentSettings.planningAndGuards")}</CardTitle><CardDescription>{t("agentSettings.planningAndGuardsHint")}</CardDescription></CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="task-planning">{t("agentSettings.taskPlanning")}</Label>
+            <NativeSelect id="task-planning" value={s.taskPlanning ?? "auto"} onChange={(e) => setS({ ...s, taskPlanning: e.target.value as TaskPlanning })}>
+              <option value="off">{t("agentSettings.planningOff")}</option>
+              <option value="auto">{t("agentSettings.planningAuto")}</option>
+              <option value="always">{t("agentSettings.planningAlways")}</option>
+            </NativeSelect>
+            <p className="text-xs text-muted-foreground">{t("agentSettings.taskPlanningHint")}</p>
+          </div>
+          <div className="flex items-start gap-3">
+            <Switch id="plan-approval" checked={!!s.planApproval} onCheckedChange={(v) => setS({ ...s, planApproval: v })} className="mt-0.5" />
+            <div className="space-y-0.5">
+              <Label htmlFor="plan-approval">{t("agentSettings.planApproval")}</Label>
+              <p className="text-xs text-muted-foreground">{t("agentSettings.planApprovalHint")}</p>
+            </div>
+          </div>
+          {GUARD_KEYS.map((g) => (
+            <div key={g.key} className="flex items-start gap-3">
+              <Switch id={`guard-${g.key}`} checked={(s.guards ?? DEFAULT_GUARDS)[g.key]} onCheckedChange={(v) => setS({ ...s, guards: { ...(s.guards ?? DEFAULT_GUARDS), [g.key]: v } })} className="mt-0.5" />
+              <div className="space-y-0.5">
+                <Label htmlFor={`guard-${g.key}`}>{t(g.label)}</Label>
+                <p className="text-xs text-muted-foreground">{t(g.hint)}</p>
+              </div>
+            </div>
+          ))}
         </CardContent>
       </Card>
       <Card className="border-red-500/40">

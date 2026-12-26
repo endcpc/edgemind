@@ -133,9 +133,11 @@ const zhTW = {
   "backup.usersPasswordHash": "users（密碼雜湊）",
   "backup.wrongBackupPassword": "備份密碼錯誤",
   "chat.contentMustBeAString": "content 必須是字串或 1–50 個 parts",
+  "chat.describeTheChanges": "請說明要修改的地方，或核准計畫",
   "chat.newChat": "新對話",
   "chat.noLanguageModelIsSet": "尚未設定任何語言模型，請先到設定新增供應商與模型",
   "chat.noPendingBrowserSideTool": "找不到待執行的瀏覽器端工具",
+  "chat.noPendingPlanReview": "找不到等待審閱的計畫",
   "chat.noPendingQuestionFound": "找不到待回答的問題",
   "chat.noPendingToolCallTo": "找不到待批准的工具呼叫",
   "chat.parentidIsMalformed": "parentId 格式錯誤",
@@ -149,6 +151,7 @@ const zhTW = {
   "chat.theMessageGivenByParentid": "找不到 parentId 指定的訊息",
   "chat.thisConversationStillHasA": "這個對話還有執行中的任務，請先停止",
   "chat.thisIsABrowserSide": "這是瀏覽器端工具，請用 /client-results 回傳結果",
+  "chat.thisIsAPlanReview": "這是計畫審閱：請核准，或說明要修改的地方",
   "chat.thisIsAQuestionAnswer": "這是提問，請用 /answers 回答（或拒絕以略過）",
   "chat.thisIsntAQuestion": "這不是提問",
   "chat.thisRunHasFinishedAnd": "這個任務已經結束，無法繼續執行（只有因步數、tokens 或費用上限而停止的任務可以繼續）",
@@ -568,6 +571,8 @@ const zhTW = {
   "workspace.theStepLimitMustBe": "步數上限必須是 1–200 的整數",
   "workspace.theTitleCantBeEmpty": "標題不可為空",
   "workspace.titleMustBeAString": "title 必須是字串",
-  "workspace.tool": "工具",} as const;
+  "workspace.tool": "工具",
+  "workspace.unknownTaskPlanningMode": "任務規劃必須是 off、auto 或 always",
+} as const;
 
 export default zhTW;

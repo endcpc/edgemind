@@ -9,7 +9,7 @@ export type Part =
    * `notice` marks the text of a run notice: a `system`-role message the agent loop adds mid-run (e.g. the project
    * file-sync check, RUN_NOTICE_FILE_SYNC). The model receives it as a user-side message; the UI shows a localized notice.
    */
-  | { type: "text"; text: string; notice?: RunNoticeKind }
+  | { type: "text"; text: string; notice?: RunNoticeKind; check?: RunCheckDetail }
   /** Inline image (base64 `data`) or remote `url`. */
   | { type: "image"; mime: string; data?: string; url?: string }
   /**
@@ -23,7 +23,24 @@ export type Part =
   | { type: "reasoning"; text: string; signature?: string; redacted?: string; providerMeta?: ProviderMeta };
 
 export const RUN_NOTICE_FILE_SYNC = "file_sync";
-export type RunNoticeKind = typeof RUN_NOTICE_FILE_SYNC;
+/** End-of-run check that merges open plan items, unverified code / config changes and the file-sync reminder (0.3.0). */
+export const RUN_NOTICE_RUN_CHECK = "run_check";
+/**
+ * Shown in the chat when the run's end-of-run notice budget is used up and something was still left open. Never sent
+ * to the model (the context assembly drops it).
+ */
+export const RUN_NOTICE_RUN_SUMMARY = "run_summary";
+export type RunNoticeKind = typeof RUN_NOTICE_FILE_SYNC | typeof RUN_NOTICE_RUN_CHECK | typeof RUN_NOTICE_RUN_SUMMARY;
+
+/** What an end-of-run check / summary notice is about (rendered localized by the UI). */
+export interface RunCheckDetail {
+  /** Plan items not done yet. */
+  openItems?: string[];
+  /** Code / config files changed and not verified since. */
+  unverified?: string[];
+  /** Tools that may have changed files outside the project with no project write since. */
+  external?: string[];
+}
 
 export type Role = "system" | "user" | "assistant" | "tool";
 

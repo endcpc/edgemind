@@ -12,7 +12,7 @@ import { Harness, callsReply, lastEvent, runIdOf, textReply } from "./harness";
 import { S3Mock } from "./s3-mock";
 
 const s3 = new S3Mock();
-const h = new Harness({ deps: { s3Fetch: s3.fetch } });
+const h = new Harness({ guardsOff: true, deps: { s3Fetch: s3.fetch } });
 let pid: string;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

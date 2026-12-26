@@ -10,7 +10,7 @@ import promptsZhTW from "../src/i18n/prompts.zh-TW";
 import { setSetting } from "../src/lib/settings";
 import { Harness, textReply } from "./harness";
 
-const h = new Harness();
+const h = new Harness({ guardsOff: true });
 const RULE = promptsEn["prompt.agent.context.assistantNameRule"];
 
 beforeAll(() => h.setup());

@@ -21,6 +21,7 @@ import { aiBinding } from "./kb";
 import { abortLocalRun, closeStoppedRun, driveRun, pendingApprovals, runSegment, type AgentEnv } from "../agent/loop";
 import { appendStep, getRun, insertMessage, isCapFinish, runUsage, STALE_LEASE_MS, toMessageDTO, transition, type Checkpoint, type RunOptions, type RunPartial } from "../agent/store";
 import { builtinRegistry } from "../agent/tools";
+import { readTodos } from "../tools/misc";
 import { extractMemories } from "../memory";
 import { fileStore } from "./files";
 import { ensureBuiltinSkills } from "../skills/builtin";
@@ -492,7 +493,8 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       userMessageId = row.id;
     }
 
-    const checkpoint: Checkpoint = { leafId: userMessageId, options: parseOptions(body.options) };
+    // interactive: a person is watching this turn, so it may pause for a plan review (scheduled / console / API runs never do)
+    const checkpoint: Checkpoint = { leafId: userMessageId, options: parseOptions(body.options), interactive: true };
     // The turn's model-facing language: this request's (header → setting). Stored only when it differs from what a
     // later segment would resolve anyway, so zh-TW deployments keep exactly the checkpoints they always had.
     {
@@ -662,7 +664,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
   });
 
   /** Record a decision (approval or ask_user answer) and resume the run when nothing else is pending. */
-  async function decide(c: Ctx, id: string, toolCallId: unknown, kind: "approval" | "question" | "client", decision: ApprovalDecision, answer?: unknown) {
+  async function decide(c: Ctx, id: string, toolCallId: unknown, kind: "approval" | "question" | "client" | "plan", decision: ApprovalDecision, answer?: unknown) {
     if (typeof toolCallId !== "string") throw new BadInput(lmsg("common.toolcallidIsMissing"));
     const database = c.get("database");
     const db = database.db;
@@ -670,11 +672,13 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     const kindFilter = kind === "client" ? eq(toolApprovals.kind, "client") : ne(toolApprovals.kind, "client");
     const [appr] = await db.select().from(toolApprovals).where(and(eq(toolApprovals.runId, id), eq(toolApprovals.toolCallId, toolCallId), kindFilter)).limit(1);
-    if (!appr) return c.json({ error: "not_found", message: kind === "question" ? tr(c, "chat.noPendingQuestionFound") : kind === "client" ? tr(c, "chat.noPendingBrowserSideTool") : tr(c, "chat.noPendingToolCallTo") }, 404);
+    if (!appr) return c.json({ error: "not_found", message: kind === "question" ? tr(c, "chat.noPendingQuestionFound") : kind === "client" ? tr(c, "chat.noPendingBrowserSideTool") : kind === "plan" ? tr(c, "chat.noPendingPlanReview") : tr(c, "chat.noPendingToolCallTo") }, 404);
     if (appr.status !== "pending") return c.json({ error: "conflict", message: tr(c, "chat.thisToolCallWasAlready") }, 409);
     if (appr.kind === "question" && kind === "approval" && decision !== "deny") throw new BadInput(lmsg("chat.thisIsAQuestionAnswer"));
     if (appr.kind !== "question" && kind === "question") throw new BadInput(lmsg("chat.thisIsntAQuestion"));
     if (kind !== "client" && appr.kind === "client") throw new BadInput(lmsg("chat.thisIsABrowserSide"));
+    if (kind !== "plan" && appr.kind === "plan") throw new BadInput(lmsg("chat.thisIsAPlanReview"));
+    if (kind === "plan" && appr.kind !== "plan") return c.json({ error: "not_found", message: tr(c, "chat.noPendingPlanReview") }, 404);
     const status = decision === "deny" ? "denied" : "approved";
     const scope = decision === "allow_conversation" ? "conversation" : "once";
     await db.update(toolApprovals).set({ status, scope, decidedAt: new Date(), ...(answer !== undefined ? { answer } : {}) }).where(eq(toolApprovals.id, appr.id));
@@ -683,7 +687,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       await db.update(toolApprovals).set({ status: "approved", scope: "conversation", decidedAt: new Date() })
         .where(and(eq(toolApprovals.runId, id), eq(toolApprovals.toolName, appr.toolName), eq(toolApprovals.status, "pending"), eq(toolApprovals.kind, "approval")));
     }
-    await db.insert(auditLogs).values({ action: appr.kind === "question" ? "ask_user_answer" : appr.kind === "client" ? "client_tool_result" : "tool_approval", runId: id, conversationId: run.conversationId, toolName: appr.toolName, decision: status, detail: { toolCallId: appr.toolCallId, scope } });
+    await db.insert(auditLogs).values({ action: appr.kind === "question" ? "ask_user_answer" : appr.kind === "client" ? "client_tool_result" : appr.kind === "plan" ? "plan_review" : "tool_approval", runId: id, conversationId: run.conversationId, toolName: appr.toolName, decision: status, detail: { toolCallId: appr.toolCallId, scope } });
     await appendStep(database, id, "approval", { approvalId: appr.id, toolCallId: appr.toolCallId, toolName: appr.toolName, status, scope, kind: appr.kind });
     const remaining = await pendingApprovals(database, id, registry, requestLocale(c));
     let runStatus = run.status as RunStatus;
@@ -711,6 +715,19 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     if (typeof body?.answer !== "string" || !body.answer.trim()) throw new BadInput(lmsg("common.enterAnAnswer"));
     if (body.answer.length > 20_000) throw new BadInput(lmsg("chat.theAnswerIsTooLong"));
     return decide(c, id, body?.toolCallId, "question", "allow_once", body.answer.trim());
+  });
+
+  /** Plan review (setting planApproval): { toolCallId, approve: true } or { toolCallId, changes: "what to change" }. */
+  app.post("/runs/:id/plan", async (c) => {
+    const id = c.req.param("id");
+    if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object") throw new BadInput(lmsg("common.malformedRequest"));
+    if (body.approve === true) return decide(c, id, body.toolCallId, "plan", "allow_once");
+    const changes = typeof body.changes === "string" ? body.changes.trim() : "";
+    if (!changes) throw new BadInput(lmsg("chat.describeTheChanges"));
+    if (changes.length > 20_000) throw new BadInput(lmsg("chat.theAnswerIsTooLong"));
+    return decide(c, id, body.toolCallId, "plan", "deny", changes);
   });
 
   /** Result of a client-side tool (code_run python executed by the browser in Pyodide), or a cancel. */
@@ -752,6 +769,8 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       conversation: { id: conv.id, title: conv.title, projectId: conv.projectId, activeLeafId: conv.activeLeafId, permissionMode: conv.permissionMode, modelId: conv.modelId },
       messages: rows.map(toMessageDTO),
       activeRun,
+      // the model's current to-do list (rebuilds the To-do panel after a reload); [] when it never wrote one
+      todos: readTodos(conv.todos),
     });
   });
 

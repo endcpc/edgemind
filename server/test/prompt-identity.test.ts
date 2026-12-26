@@ -102,6 +102,31 @@ function assistantNameRule(json: string): string {
   return json.split(j(base)).join(j(`${base}\n\n${promptsEn["prompt.agent.context.assistantNameRule"]}`));
 }
 
+/**
+ * 0.3.0 (2026-12-25): the intended schema additions to main's tool definitions — file_write / file_edit gained
+ * `allowShrink` + `reason` (truncation guard), todo gained item `id` / `verification` and the compact `update` form.
+ * Those tools take this version's shape after checking it only adds to main's (every main property is still there,
+ * unchanged, and `required` lists are the same). Every other tool must match main exactly.
+ */
+const EXTENDED_TOOLS = ["file_write", "file_edit", "todo"];
+function schemaAdditions(mainTools: any, curTools: any): any {
+  return mainTools.map((t: any) => {
+    const name = t.function.name;
+    if (!EXTENDED_TOOLS.includes(name)) return t;
+    const cur = curTools.find((x: any) => x.function.name === name);
+    const mp = t.function.parameters, cp = cur.function.parameters;
+    expect([name, cp.required]).toEqual([name, mp.required]);
+    for (const [k, v] of Object.entries(mp.properties as Record<string, any>)) {
+      if (k === "items" && name === "todo") {
+        // item objects gained id / verification; content / status and the required list are main's
+        for (const [ik, iv] of Object.entries(v.items.properties)) expect([name, ik, cp.properties.items.items.properties[ik]]).toEqual([name, ik, iv]);
+        expect(cp.properties.items.items.required).toEqual(v.items.required);
+      } else expect([name, k, cp.properties[k]]).toEqual([name, k, v]);
+    }
+    return cur;
+  });
+}
+
 describe("prompt catalogs", () => {
   const placeholders = (x: string) => [...new Set([...x.matchAll(/\{([\w$]+)\}/g)].map((m) => m[1]))].sort();
   /** Tool / parameter names, paths, `key=value`, {{secret:…}}, [n], JSON-ish tokens: must survive translation. */
@@ -119,8 +144,8 @@ describe("prompt catalogs", () => {
 });
 
 describe("model-facing text", () => {
-  const zh = new Harness({ deps: { s3Fetch: new S3Mock().fetch } });
-  const en = new Harness({ deps: { s3Fetch: new S3Mock().fetch } });
+  const zh = new Harness({ guardsOff: true, deps: { s3Fetch: new S3Mock().fetch } });
+  const en = new Harness({ guardsOff: true, deps: { s3Fetch: new S3Mock().fetch } });
   let zhBodies: any[] = [];
   let enBodies: any[] = [];
   beforeAll(async () => {
@@ -145,7 +170,7 @@ describe("model-facing text", () => {
       const b = zhBodies[i];
       // tool definitions: main's names, order and schema keys; English descriptions (the same as the en run's)
       expect(b.tools.map((t: any) => t.function.name)).toEqual(a.tools.map((t: any) => t.function.name));
-      expect(shape(b.tools)).toEqual(shape(a.tools));
+      expect(shape(b.tools)).toEqual(schemaAdditions(shape(a.tools), shape(b.tools)));
       expect(b.tools).toEqual(enBodies[i].tools);
       for (const t of b.tools) {
         expect([t.function.name, HAN.test(JSON.stringify(t.function.description)), HAN.test(JSON.stringify(t.function.parameters))]).toEqual([t.function.name, false, false]);

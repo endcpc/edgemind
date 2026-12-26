@@ -12,6 +12,8 @@ import { Switch } from "@/components/ui/switch";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Composer } from "@/components/chat/Composer";
 import { AssistantTurn, UserMessage, type LiveState } from "@/components/chat/Messages";
+import { TodoPanel } from "@/components/chat/Todos";
+import { latestTodos, parseTodos, type TodoItem } from "@/lib/todos";
 import { onClientToolDone, runClientTool, type ClientToolOutcome } from "@/lib/clientTools";
 import { api, ApiError } from "@/lib/api";
 import { download, postChat, streamRun, StreamIdleError } from "@/lib/stream";
@@ -33,6 +35,8 @@ interface MessagesResponse {
   conversation: ConvMeta & { activeLeafId: string | null };
   messages: StoredMessageDTO[];
   activeRun: ActiveRunDTO | null;
+  /** The model's current to-do list (rebuilds the To-do panel after a reload). */
+  todos?: unknown;
   /** The conversation's latest run when none is unfinished (how its last turn ended). */
   latestRun?: { id: string; status: string; finishReason: string | null; capLimit: number | null; continuable: boolean; error?: string | null } | null;
 }
@@ -95,6 +99,8 @@ export function ChatPage() {
   const [meta, setMeta] = useState<ConvMeta | null>(null);
   const [tree, setTree] = useState<Record<string, StoredMessageDTO>>({});
   const [leafId, setLeafId] = useState<string | null>(null);
+  /** The conversation's stored to-do list from the last load (the panel prefers newer todo results on the shown path). */
+  const [serverTodos, setServerTodos] = useState<TodoItem[] | null>(null);
   const [live, setLive] = useState<LiveState | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -137,6 +143,7 @@ export function ChatPage() {
   const treeMap = useMemo(() => new Map(Object.entries(tree)), [tree]);
   const path = useMemo(() => pathTo(treeMap, leafId), [treeMap, leafId]);
   const turns = useMemo(() => toTurns(path), [path]);
+  const todos = useMemo(() => latestTodos(path, live?.results ?? {}, [], serverTodos), [path, live?.results, serverTodos]);
 
   // effective model / permission mode
   // Only ids that are in the current model list: a saved choice (conversation, project or global default) can point at a
@@ -167,6 +174,7 @@ export function ChatPage() {
       setMeta({ id: r.conversation.id, title: r.conversation.title, projectId: r.conversation.projectId, modelId: r.conversation.modelId, permissionMode: r.conversation.permissionMode });
       setTree(Object.fromEntries(r.messages.map((m) => [m.id, m])));
       setLeafId(r.conversation.activeLeafId);
+      setServerTodos(parseTodos(r.todos));
       setPausedRun(null);
       setCapStop(null);
       stopPolling();
@@ -225,6 +233,7 @@ export function ChatPage() {
     setMeta(null);
     setTree({});
     setLeafId(null);
+    setServerTodos(null);
     setLive(null);
     setBusy(false);
     setPausedRun(null);
@@ -706,6 +715,21 @@ export function ChatPage() {
     }
   }
 
+  /** Plan review: approve (no text) or send the changes the user described. */
+  async function reviewPlan(a: PendingApprovalDTO, changes?: string) {
+    const runId = live?.runId;
+    if (!runId) return;
+    try {
+      const r = await api<{ status: string; remaining: PendingApprovalDTO[]; resume: boolean }>(`/runs/${runId}/plan`, { method: "POST", body: changes === undefined ? { toolCallId: a.toolCallId, approve: true } : { toolCallId: a.toolCallId, changes } });
+      setLive((l) => l && { ...l, approvals: r.remaining });
+      if (r.resume) runChat({ runId, action: "continue" });
+      else if (r.status === "paused" || r.status === "pending" || r.status === "running") startRunStream(runId, 0);
+    } catch (e) {
+      toast.error((e as Error).message);
+      if (convId) load(convId);
+    }
+  }
+
   async function changeModel(id: string) {
     setDraftModel(id);
     if (convId) await ws.patchConversation(convId, { modelId: id }).catch((e) => toast.error(e.message));
@@ -851,7 +875,7 @@ export function ChatPage() {
                 tree={treeMap} turn={t} live={live} isLast={i === turns.length - 1} busy={busy} tools={ws.tools}
                 runActive={busy || !!live?.runId} runPaused={!!pausedRun}
                 onRegenerate={() => t.user && regenerate(t.user)} onSwitch={switchBranch}
-                onDecide={(a, d) => decide(a, d)} onAnswer={(a, ans) => decide(a, "allow_once", ans)}
+                onDecide={(a, d) => decide(a, d)} onAnswer={(a, ans) => decide(a, "allow_once", ans)} onPlan={(a, changes) => reviewPlan(a, changes)}
                 onStartClient={(a, force) => live?.runId && startClientTool(live.runId, a, force)}
               />
             </div>
@@ -876,6 +900,7 @@ export function ChatPage() {
       </div>
 
       <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+        <TodoPanel items={todos} />
         <Composer
           key={convId ?? "new"}
           autoFocus
