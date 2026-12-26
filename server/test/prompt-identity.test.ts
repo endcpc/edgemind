@@ -58,6 +58,17 @@ function skillTextToEnglish(json: string): string {
   return json;
 }
 
+/**
+ * main's zh-TW reply-language line → this version's (2026-12-25: the latest message decides; no prompt hard-codes a
+ * language). The only intended change to the zh-TW system prompt. JSON in, JSON out.
+ */
+const MAIN_ZH_REPLY_LINE = "回答使用與使用者相同的語言；使用者使用中文時，一律使用正體中文。";
+function replyLanguageLine(json: string): string {
+  const j = (x: string) => JSON.stringify(x).slice(1, -1);
+  expect(json.includes(j(MAIN_ZH_REPLY_LINE))).toBe(true); // main really had it
+  return json.split(j(MAIN_ZH_REPLY_LINE)).join(j(promptsZhTW["prompt.agent.context.replyInTheSameLanguage"]));
+}
+
 describe("prompt catalogs", () => {
   const placeholders = (x: string) => [...new Set([...x.matchAll(/\{([\w$]+)\}/g)].map((m) => m[1]))].sort();
   /** Tool / parameter names, paths, `key=value`, {{secret:…}}, [n], JSON-ish tokens: must survive translation. */
@@ -109,7 +120,7 @@ describe("model-facing text", () => {
       }
       // everything else (system prompt, messages, tool results, request fields): main's bytes, skill text in English
       const rest = (x: any) => JSON.stringify({ ...x, tools: undefined });
-      expect(rest(b)).toBe(skillTextToEnglish(rest(a)));
+      expect(rest(b)).toBe(replyLanguageLine(skillTextToEnglish(rest(a))));
     }
     const sys = zhBodies[0].messages[0].content as string;
     expect(sys).toContain("你是 EdgeMind");
