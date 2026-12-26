@@ -2,10 +2,16 @@
  * Skills with progressive disclosure: the system prompt lists only name + description of the skills available
  * to the conversation; skill_load [read] returns the full SKILL.md (and, on request, any bundled file);
  * skill_write [write] lets the model create or update a skill (permission-gated, targets `skills/{name}/{path}`).
+ *
+ * Active skills: loading a SKILL.md with skill_load makes the skill active in the conversation
+ * (`conversations.active_skills`), and skills with `always_load` are active in every conversation. The SKILL.md of
+ * every active skill that is still enabled and allowed in the project is injected into the system prompt on every
+ * step ("# Active Skills", activeSkillsSection), so it outlives compaction and later runs. Skill text is English.
  */
 import { asc, eq } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { projects, skills } from "../db/schema";
+import { conversations, projects, skills } from "../db/schema";
+import type { S3 } from "../storage/s3";
 import type { Tool, ToolContext } from "../agent/tools";
 import { isTextMime } from "../storage/files";
 import { decodeUtf8Window } from "../storage/files";
@@ -28,9 +34,18 @@ async function storeOf(ctx: ToolContext): Promise<SkillStore> {
 export const SCRIPT_NOTE =
   pz("prompt.tools.skills.attachedFilesCanBeRead");
 
+/** Exact name, then case-insensitive, then a namespaced name from another agent ("superpowers:brainstorming" → "brainstorming"). */
+export function matchSkillName<T extends { name: string }>(all: T[], name: string): T | undefined {
+  const find = (n: string) => all.find((s) => s.name === n) ?? all.find((s) => s.name.toLowerCase() === n.toLowerCase());
+  const hit = find(name);
+  if (hit || !name.includes(":")) return hit;
+  const bare = name.slice(name.lastIndexOf(":") + 1).trim();
+  return bare ? find(bare) : undefined;
+}
+
 async function findAvailable(store: SkillStore, ctx: ToolContext, name: string): Promise<SkillRow> {
   const all = await store.available(ctx.projectId);
-  const r = all.find((s) => s.name === name) ?? all.find((s) => s.name.toLowerCase() === name.toLowerCase());
+  const r = matchSkillName(all, name);
   if (!r) throw new LocalizedError(lmsg("prompt.tools.skills.noUsableSkillAvailable", { name, all: all.map((s) => s.name).join(pt(ctx.locale, "prompt.common.sep")) || pt(ctx.locale, "prompt.common.none") }));
   return r;
 }
@@ -77,12 +92,33 @@ export const skillLoadTool: Tool = {
     const w = windowText(bytes, offset);
     if (path !== SKILL_MD) return { name: r.name, path, content: w.text, nextOffset: w.nextOffset, totalBytes: w.totalBytes };
     const body = offset === 0 ? parseSkillMd(w.text).body : w.text;
+    const files = r.files.filter((f) => f.path !== SKILL_MD).map((f) => ({ path: f.path, size: f.size }));
+    // Loading SKILL.md (from the start) activates the skill in this conversation; a sub-agent's load only reads it.
+    if (offset === 0 && !ctx.subagent) {
+      const wasActive = (await activateSkill(ctx.database, ctx.conversationId, r)) || r.alwaysLoad;
+      if (wasActive) {
+        // already active: the full text is in the system prompt ("# Active Skills") unless the size cap left it out
+        const sel = await selectActiveSkills(ctx.database, ctx.storage?.s3, ctx.conversationId, ctx.projectId);
+        if (sel.included.some((x) => x.id === r.id && !x.truncated)) {
+          return { name: r.name, active: true, files, note: pt(SKILL_LOCALE, "prompt.tools.skills.skillAlreadyActive") };
+        }
+      }
+      return {
+        name: r.name,
+        description: englishBuiltinDescription(r.name, r.description),
+        instructions: body,
+        nextOffset: w.nextOffset,
+        files,
+        active: true,
+        note: `${pt(SKILL_LOCALE, "prompt.tools.skills.skillActivated")} ${pt(SKILL_LOCALE, "prompt.tools.skills.attachedFilesCanBeRead")}`,
+      };
+    }
     return {
       name: r.name,
       description: englishBuiltinDescription(r.name, r.description),
       instructions: body,
       nextOffset: w.nextOffset,
-      files: r.files.filter((f) => f.path !== SKILL_MD).map((f) => ({ path: f.path, size: f.size })),
+      files,
       note: SCRIPT_NOTE,
     };
   },
@@ -130,17 +166,121 @@ export const skillWriteTool: Tool = {
 
 export const skillTools: Tool[] = [skillLoadTool, skillWriteTool];
 
+// ---------------------------------------------------------------- active skills
+
+export type ActiveSkillRef = { id: string; name: string; at: string };
+
+/** Total characters of SKILL.md text injected under "# Active Skills" (always-load skills first, then newest loaded). */
+export const ACTIVE_SKILLS_MAX_CHARS = 40_000;
+
+/**
+ * Marks `r` active in the conversation (appended, or moved to the end = newest). Returns whether it was already active.
+ * Atomic per statement, so parallel loads in one step don't drop each other.
+ */
+export async function activateSkill(database: Database, conversationId: string, r: Pick<SkillRow, "id" | "name">): Promise<boolean> {
+  const [c] = await database.db.select({ a: conversations.activeSkills }).from(conversations).where(eq(conversations.id, conversationId)).limit(1);
+  if (!c) return false;
+  const list = Array.isArray(c.a) ? c.a : [];
+  const was = list.some((x) => x.id === r.id);
+  const ref: ActiveSkillRef = { id: r.id, name: r.name, at: new Date().toISOString() };
+  await database.query(
+    `UPDATE conversations SET active_skills =
+       COALESCE((SELECT jsonb_agg(e ORDER BY o) FROM jsonb_array_elements(COALESCE(active_skills, '[]'::jsonb)) WITH ORDINALITY AS x(e, o) WHERE e->>'id' <> $1), '[]'::jsonb)
+       || jsonb_build_array($2::jsonb)
+     WHERE id = $3`,
+    [r.id, JSON.stringify(ref), conversationId],
+  );
+  return was;
+}
+
+/** Skill ids a project allows (`projects.enabledSkills`); null = every enabled skill. */
+async function allowedSkillIds(database: Database, projectId: string | null): Promise<string[] | null> {
+  if (!projectId) return null;
+  const [p] = await database.db.select({ s: projects.enabledSkills }).from(projects).where(eq(projects.id, projectId)).limit(1);
+  return Array.isArray(p?.s) ? p.s : null;
+}
+
+/** SKILL.md bodies by `${id}:${updatedAt}` (an edit changes updatedAt, so a stale body is never served). */
+const bodyCache = new Map<string, string>();
+async function skillBody(s3: S3, database: Database, r: SkillRow): Promise<string> {
+  const key = `${r.id}:${r.updatedAt.getTime()}`;
+  const hit = bodyCache.get(key);
+  if (hit !== undefined) return hit;
+  const store = new SkillStore(database, s3);
+  const bytes = servedSkillFile(r, SKILL_MD, await store.readFile(r, SKILL_MD));
+  const body = parseSkillMd(new TextDecoder().decode(bytes)).body.trim();
+  if (bodyCache.size >= 100) bodyCache.delete(bodyCache.keys().next().value!);
+  bodyCache.set(key, body);
+  return body;
+}
+
+export interface ActiveSkillsSelection {
+  /** In prompt order: always-load skills (by name), then loaded skills oldest first. */
+  included: { id: string; name: string; text: string; truncated: boolean }[];
+  /** Left out by the size cap. */
+  dropped: string[];
+}
+
+/**
+ * The active skills of a conversation that are still enabled and allowed in its project, with their SKILL.md bodies,
+ * within ACTIVE_SKILLS_MAX_CHARS: always-load skills get the budget first, then loaded skills newest first; a skill
+ * that doesn't fit is left out whole (only a lone first skill that is larger than the cap is truncated).
+ */
+export async function selectActiveSkills(database: Database, s3: S3 | undefined, conversationId: string, projectId: string | null, maxChars = ACTIVE_SKILLS_MAX_CHARS): Promise<ActiveSkillsSelection> {
+  const none: ActiveSkillsSelection = { included: [], dropped: [] };
+  if (!s3) return none;
+  const [conv] = await database.db.select({ a: conversations.activeSkills }).from(conversations).where(eq(conversations.id, conversationId)).limit(1);
+  const refs = Array.isArray(conv?.a) ? conv.a : [];
+  const allowed = await allowedSkillIds(database, projectId);
+  const rows = (await database.db.select().from(skills).orderBy(asc(skills.name))).filter((r) => r.enabled && (allowed === null || allowed.includes(r.id)));
+  const always = rows.filter((r) => r.alwaysLoad);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const loaded = refs.map((x) => byId.get(x.id)).filter((r): r is SkillRow => !!r && !r.alwaysLoad);
+  if (!always.length && !loaded.length) return none;
+
+  const priority = [...always, ...[...loaded].reverse()];
+  const picked = new Map<string, { text: string; truncated: boolean }>();
+  const dropped: string[] = [];
+  let used = 0;
+  for (const r of priority) {
+    let body: string;
+    try {
+      body = await skillBody(s3, database, r);
+    } catch {
+      continue; // file missing in storage: nothing to inject
+    }
+    if (used + body.length <= maxChars) {
+      picked.set(r.id, { text: body, truncated: false });
+      used += body.length;
+    } else if (!picked.size) {
+      picked.set(r.id, { text: body.slice(0, maxChars), truncated: true });
+      used = maxChars;
+    } else dropped.push(r.name);
+  }
+  const order = [...always, ...loaded].filter((r) => picked.has(r.id));
+  return { included: order.map((r) => ({ id: r.id, name: r.name, ...picked.get(r.id)! })), dropped };
+}
+
+/** The "# Active Skills" system-prompt section (English in every locale), or "" when nothing is active. */
+export async function activeSkillsSection(database: Database, s3: S3 | undefined, conversationId: string, projectId: string | null): Promise<string> {
+  const sel = await selectActiveSkills(database, s3, conversationId, projectId);
+  if (!sel.included.length) return "";
+  const max = ACTIVE_SKILLS_MAX_CHARS;
+  const parts = sel.included.map((x) => {
+    const text = pt(SKILL_LOCALE, "prompt.tools.skills.activeSkillHeading", { name: x.name, instructions: x.text });
+    return x.truncated ? `${text}\n${pt(SKILL_LOCALE, "prompt.tools.skills.activeSkillTruncated", { name: x.name, max })}` : text;
+  });
+  if (sel.dropped.length) parts.push(pt(SKILL_LOCALE, "prompt.tools.skills.activeSkillsOmitted", { names: sel.dropped.join(", "), max }));
+  return pt(SKILL_LOCALE, "prompt.agent.context.activeSkills", { skills: parts.join("\n\n") });
+}
+
 /**
  * System-prompt section: names + descriptions only (progressive disclosure). Skill text is English whatever the run
  * locale (docs/i18n.md → Skills): the section text is rendered in English, and an untouched old zh-TW built-in
  * description is replaced by the English one. User skills' descriptions are passed through as written.
  */
 export async function skillsSection(database: Database, projectId: string | null, _locale?: Locale): Promise<string> {
-  let allowed: string[] | null = null;
-  if (projectId) {
-    const [p] = await database.db.select({ s: projects.enabledSkills }).from(projects).where(eq(projects.id, projectId)).limit(1);
-    allowed = Array.isArray(p?.s) ? p.s : null;
-  }
+  const allowed = await allowedSkillIds(database, projectId);
   const rows = (await database.db.select({ id: skills.id, name: skills.name, description: skills.description, enabled: skills.enabled }).from(skills).orderBy(asc(skills.name)))
     .filter((r) => r.enabled && (allowed === null || allowed.includes(r.id)));
   if (!rows.length) return "";

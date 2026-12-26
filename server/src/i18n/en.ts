@@ -480,6 +480,7 @@ const en: Catalog = {
   "skills.aSkillCanHaveAt": "A skill can have at most {n} files",
   "skills.aSkillFolderMustContain": "A skill folder must contain SKILL.md",
   "skills.aSkillNamedAlreadyExists": "A skill named “{name}” already exists",
+  "skills.alwaysLoadMustBeABoolean": "alwaysLoad must be a boolean",
   "skills.atMostSkillsCanBe": "At most {n} skills can be imported at once",
   "skills.cantExtractTheZip": "Can't extract the zip: {e}",
   "skills.cantParseThisGithubUrl": "Can't parse this GitHub URL",

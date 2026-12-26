@@ -3,11 +3,14 @@
 // A first user message containing 密鑰測試 makes an http_request with {{secret:E2B_API_KEY}} (headers; plus a body when it also contains 本文).
 // A first user message containing 步數測試 calls `echo` once per step until 3 tool results are in, then answers 「步數測試完成。」.
 // The tool result that reached the model is kept per prompt (text of the first user message): GET /tool-result?prompt=…
+// A first user message containing 技能測試 loads the Skill named after 技能測試:<name> with skill_load, then answers 「技能已載入。」.
+// The system prompt of every streamed request is kept per prompt too: GET /systems?prompt=… (oldest first).
 import http from "node:http";
 
 const port = Number(process.env.MOCK_LLM_PORT ?? 8790);
 const CODE = "import os\nos.makedirs('ai-blog-astro/docs', exist_ok=True)\nprint('ok')";
 const toolResults = new Map();
+const systems = new Map();
 let calls = 0;
 const textOf = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p.text ?? "").join("") : "");
 
@@ -25,6 +28,10 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({ result: toolResults.get(url.searchParams.get("prompt") ?? "") ?? null, calls }));
   }
+  if (req.method === "GET" && url.pathname === "/systems") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ systems: systems.get(url.searchParams.get("prompt") ?? "") ?? [] }));
+  }
   if (req.method === "POST" && url.pathname.endsWith("/chat/completions")) {
     let raw = "";
     for await (const c of req) raw += c;
@@ -38,7 +45,22 @@ http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ id: "c", object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: "測試標題" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
     }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-    if (last?.role === "user" && textOf(last).includes("純文字")) {
+    const firstUser = textOf(msgs.find((m) => m.role === "user")).trim();
+    const sys = msgs.find((m) => m.role === "system");
+    if (firstUser) systems.set(firstUser, [...(systems.get(firstUser) ?? []), sys ? textOf(sys) : ""]);
+    const skillTest = /技能測試:([a-z0-9-]+)/.exec(firstUser);
+    if (skillTest && last?.role === "user") {
+      // skill tests: load the named Skill, then (after the tool result) a short text
+      const id = `call_${Date.now().toString(36)}`;
+      chunk(res, { role: "assistant", content: null, tool_calls: [{ index: 0, id, type: "function", function: { name: "skill_load", arguments: "" } }] });
+      chunk(res, { tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ name: skillTest[1] }) } }] });
+      chunk(res, {}, "tool_calls");
+    } else if (skillTest) {
+      toolResults.set(firstUser, last.content);
+      chunk(res, { role: "assistant", content: "" });
+      chunk(res, { content: "技能已載入。" });
+      chunk(res, {}, "stop");
+    } else if (last?.role === "user" && textOf(last).includes("純文字")) {
       // plain text turn (no tool call): conversation-creation tests
       chunk(res, { role: "assistant", content: "" });
       chunk(res, { content: "收到。" });

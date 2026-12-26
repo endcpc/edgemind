@@ -204,6 +204,9 @@ Jina Reranker、Cohere Rerank、Voyage Rerank。Rerank 不是全域開關，而�
 
 - 格式：一個資料夾，含 `SKILL.md`（YAML 前置資料必須有 `name` 與 `description`）以及任意參考檔與腳本。`name` 只能用小寫英文、數字與單一連字號（≤ 64 字元），`description` ≤ 1,024 字元。
 - 系統提示只放已啟用 Skills 的名稱與描述；模型需要時以 `skill_load` 讀取全文與附檔。
+- **啟用中的 Skill**：以 `skill_load` 載入 `SKILL.md` 後，該 Skill 在這個對話中保持啟用（記在 `conversations.active_skills`），之後每一步的系統提示都有「# Active Skills」段落，放入它的完整內文並要求模型依序遵守每個步驟與關卡（提問、腦力激盪、用 `todo` 寫計畫、等待核准）才動手；權限模式（包括全部權限）只決定哪些工具呼叫要核准，不會略過 Skill 的步驟。因為每一步都重新放入，對話壓縮或之後的新執行都不會遺失。停用、刪除或專案不允許的 Skill 不會放入。放入的內文合計上限 40,000 字元：先放一律載入的 Skill，再從最新載入的往回放，放不下的會列出名稱（再用 `skill_load` 載入一次即成為最新）；已啟用的 Skill 再次載入時，工具結果只回簡短說明。子代理（`subagent`）載入的 Skill 只給子代理讀，不會在對話中啟用。
+- **一律載入**：每個 Skill 旁的開關（`PATCH /api/skills/:id { alwaysLoad }`，欄位 `skills.always_load`）。開啟後該 Skill 從第一則訊息起在每個對話都是啟用狀態（仍受專案的 Skills 限制）。建議用於訂定基本規則、要求先檢查其他 Skill 的 Skill，例如 obra/superpowers 的 `using-superpowers`；其他 Skill（`brainstorming`、`writing-plans`…）維持一般啟用，由模型依需要載入。
+- **為其他 agent 寫的 Skill**：系統提示的 Skills 段落說明如何把 Claude Code 等的工具名稱對應到 EdgeMind（Skill 工具／`Skill(x)`／`superpowers:x` → `skill_load`、TodoWrite → `todo`、Task → `subagent` 或 `agent_delegate`、AskUserQuestion／「ask your human partner」→ `ask_user`、Read/Write/Edit → `file_*`、Bash → `code_run`）；`skill_load` 找不到完全相同的名稱時，會把 `plugin:name` 當成 `name`。
 - 操作：
   - **新增 Skill**：線上編輯器（檔案樹，可新增／刪除檔案）
   - **上傳 zip**：可一次包含多個 Skill（每個含 `SKILL.md` 的最外層資料夾視為一個），可選擇覆蓋同名 Skill；格式不完全正確時會自動修正並回報

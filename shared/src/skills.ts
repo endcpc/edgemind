@@ -15,6 +15,8 @@ export interface SkillDTO {
   source: SkillSource;
   sourceUrl: string | null;
   enabled: boolean;
+  /** Always load: active (full SKILL.md in the system prompt) in every conversation from the first turn. */
+  alwaysLoad: boolean;
   files: SkillFileDTO[];
   createdAt: string;
   updatedAt: string;
