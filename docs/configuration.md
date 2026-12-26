@@ -310,6 +310,16 @@ OAuth 2.1：
 - **帳號安全**：變更密碼（至少 10 個字元）。變更後除了目前的瀏覽器，其他登入的裝置都會被登出。忘記密碼的處理方式見 [deploy-netlify.md 第 5 節](deploy-netlify.md#5-立即設定登入密碼重要)。
 - **外觀**：淺色、深色或跟隨系統；**語言**可選 English（預設）或正體中文，存在這個瀏覽器，切換後頁面重新載入。見 [i18n.md](i18n.md)。
 
+### 關於（版本與更新檢查）
+
+**設定 → 關於** 顯示這個部署的版本（根目錄 `package.json`）、commit（完整 SHA，連到 GitHub）、分支與建置時間（以目前語言的格式顯示；API 回傳 ISO 8601 UTC）。側邊欄底部也有一行精簡版本（`v0.1.0 · abc1234 · 日期`）。
+
+- **版本來源**：建置時由 `scripts/build-info.mjs` 寫入 `server/src/build-info.generated.json`（不進 git），網頁端以 Vite `define`、各伺服器套件以 import 帶入，同一次建置的前後端一定相同。commit 依序取自 `EDGEMIND_COMMIT` → Netlify `COMMIT_REF` → Vercel `VERCEL_GIT_COMMIT_SHA` → Cloudflare Pages `CF_PAGES_COMMIT_SHA` → `git rev-parse HEAD`；都沒有時顯示「未知」。分支依序取自 `EDGEMIND_BRANCH` → `BRANCH`／`HEAD`（Netlify）→ `VERCEL_GIT_COMMIT_REF` → `CF_PAGES_BRANCH` → git（只在 commit 也取自 git 時）。
+- **公開端點**：`GET /api/version` 回 `{ version, commit, commitShort, branch, builtAt }`，不需登入也不需資料庫；`GET /api/status` 另帶同樣內容的 `build` 欄位。只包含版本、commit、分支與建置時間。
+- **頁面過時提示**：頁面本身的 commit 與 API 回報的不同時（部署後瀏覽器仍執行舊的前端），每個畫面都會出現「EdgeMind 已部署新版本，這個頁面是舊的」與「重新載入」按鈕。頁面每 15 分鐘與切回分頁時重新查詢 `/api/version`。任一邊的 commit 未知時不提示。
+- **更新檢查**：瀏覽器直接呼叫公開的 GitHub API（不帶 token，每個 IP 每小時 60 次）：`GET https://api.github.com/repos/{owner}/{repo}/commits/{branch}` 取最新 commit，不同時再以 `/compare/{部署的 commit}...{最新 commit}` 計算落後幾個 commit。結果存在瀏覽器的 localStorage 6 小時（失敗 1 小時），「立即檢查」會略過快取；連線失敗或達到查詢上限時側邊欄不顯示任何訊息。部署的 commit 比更新來源多出 commit（fork）時顯示「比更新來源多 N 個 commit」，兩邊都有對方沒有的 commit 時顯示「分歧」，更新來源裡找不到部署的 commit 時顯示「與更新來源的最新 commit 不同」，而不是「落後」。伺服器不會呼叫 GitHub。
+- **更新來源**：`owner/repo` 或 GitHub 網址，加上分支（預設 `scupro/edgemind`、`main`）。fork 可改成自己的儲存庫；**留空即停用**更新檢查（commit 也不再連結）。存在 `settings` 資料表的 `update_source`（`GET／PUT /api/settings/update-source`，需登入，沒有 migration）。
+
 ---
 
 ## 10. 專案

@@ -2,11 +2,14 @@
 // this catches import/runtime-compat problems locally). Output: build-out/ (git-ignored).
 import { build } from "esbuild";
 import { builtinModules, register } from "node:module";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename } from "node:path";
 
 rmSync("build-out", { recursive: true, force: true });
 const common = { bundle: true, format: "esm", target: "es2022", logLevel: "warning", metafile: true, legalComments: "none" };
+
+// Version info for the server bundles (normally already written by `npm run build`; standalone runs write it here).
+await import("./build-info.mjs").then((m) => { if (!m.readBuildInfo()) m.writeBuildInfo(); });
 
 // Netlify Functions (Node 20+ runtime)
 const n = await build({
@@ -107,6 +110,26 @@ if (r1.env?.ok !== false || r2.env?.ok !== false || r3 !== "static") {
   process.exit(1);
 }
 console.log("smoke: both bundles serve /api/status; CF falls through to static for non-/api paths");
+
+// Version info (scripts/build-info.mjs): every server bundle and the web bundle carry the same build.
+const { readBuildInfo } = await import("./build-info.mjs");
+const info = readBuildInfo();
+const sameBuild = (b) => !!b && b.version === info?.version && b.commit === info?.commit && b.builtAt === info?.builtAt;
+const v1 = await (await net.default(new Request("http://localhost/api/version"), {})).json();
+const v2 = await (await cfm.onRequest({
+  request: new Request("http://localhost/api/version"), env: {}, waitUntil() {}, passThroughOnException() {},
+  next: async () => new Response("static"),
+})).json();
+const nodeHasIt = !info?.commit || readFileSync("build-out/node/server.mjs", "utf8").includes(info.commit);
+let webHasIt = true;
+if (info?.commit && existsSync("web/dist/assets")) {
+  webHasIt = readdirSync("web/dist/assets").some((f) => f.endsWith(".js") && readFileSync(`web/dist/assets/${f}`, "utf8").includes(info.commit));
+}
+if (!info || !sameBuild(r1.build) || !sameBuild(r2.build) || !sameBuild(v1) || !sameBuild(v2) || !nodeHasIt || !webHasIt) {
+  console.error("build info smoke failed", { info, netlifyStatus: r1.build, cfStatus: r2.build, netlifyVersion: v1, cfVersion: v2, nodeHasIt, webHasIt });
+  process.exit(1);
+}
+console.log(`smoke: Netlify / Cloudflare / Node bundles${existsSync("web/dist/assets") ? " and the web bundle" : ""} carry build v${info.version} ${info.commitShort ?? "(unknown commit)"}`);
 
 // code_run javascript: QuickJS runs from both bundles (CF: workerd emscripten build + wasm module import).
 for (const f of ["build-out/netlify/quickjs-node.mjs", "build-out/cloudflare/smoke-quickjs.mjs"]) {

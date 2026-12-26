@@ -16,6 +16,7 @@ import { useWorkspace } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
 import { storedText } from "../i18n/stored";
+import { SidebarVersion } from "@/components/VersionInfo";
 
 export function Sidebar({ onLogout, onNavigate }: { onLogout(): void; onNavigate?(): void }) {
   const ws = useWorkspace();
@@ -172,6 +173,7 @@ export function Sidebar({ onLogout, onNavigate }: { onLogout(): void; onNavigate
         <ThemeToggle />
         <Button variant="ghost" size="icon" onClick={logout} title={t("sidebar.signOut")} aria-label={t("sidebar.signOut")}><LogOut /></Button>
       </div>
+      <SidebarVersion onNavigate={onNavigate} />
 
       <PromptDialog
         open={newProject}

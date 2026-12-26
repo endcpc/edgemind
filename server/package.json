@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "vitest run",
+    "test": "node ../scripts/build-info.mjs --if-missing && vitest run",
     "db:generate": "drizzle-kit generate && node scripts/embed-migrations.mjs",
     "gen:migrations": "node scripts/embed-migrations.mjs",
-    "dev": "tsx watch scripts/dev-server.ts"
+    "dev": "node ../scripts/build-info.mjs --if-missing && tsx watch scripts/dev-server.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

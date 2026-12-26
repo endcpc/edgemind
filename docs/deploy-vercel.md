@@ -212,6 +212,8 @@ After adding a domain under **Settings → Domains**:
 
 Pushing to the connected branch redeploys automatically. New database migrations run on the first request to the new version.
 
+The deployed version shows at the bottom of the sidebar and in Settings → About (the commit comes from Vercel's `VERCEL_GIT_COMMIT_SHA`, nothing to set) and is compared with the update source (default `scupro/edgemind` @ `main`). For `vercel deploy --prebuilt` from a local checkout the commit comes from git; set `EDGEMIND_COMMIT` when building somewhere without `.git`.
+
 ## Local check and prebuilt deploys
 
 ```bash

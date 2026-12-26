@@ -25,6 +25,7 @@ import { StorageSection } from "./StorageSettings";
 import { SecretsSection } from "./SecretsSettings";
 import { BackupSection } from "./BackupSettings";
 import { A2ASection } from "./A2ASettings";
+import { AboutSection } from "@/components/VersionInfo";
 import { LOCALES, getLocale, isLocale, setLocale, t, translateText } from "@/i18n";
 import { NativeSelect } from "@/components/ui/native-select";
 
@@ -64,6 +65,7 @@ export function SettingsPage() {
           <TabsTrigger value="backup">{t("settings.backupRestore")}</TabsTrigger>
           <TabsTrigger value="security">{t("settings.security")}</TabsTrigger>
           <TabsTrigger value="appearance">{t("settings.appearance")}</TabsTrigger>
+          <TabsTrigger value="about">{t("settings.aboutTab")}</TabsTrigger>
         </TabsList>
         <TabsContent value="providers"><ProvidersSection /></TabsContent>
         <TabsContent value="agent"><AgentSettingsSection /></TabsContent>
@@ -83,6 +85,7 @@ export function SettingsPage() {
           </Card>
           <LanguageCard />
         </TabsContent>
+        <TabsContent value="about"><AboutSection /></TabsContent>
       </Tabs>
     </div>
   );

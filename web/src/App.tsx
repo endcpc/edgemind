@@ -7,6 +7,8 @@ import { EnvErrorPage } from "@/pages/EnvErrorPage";
 import { AuthPage } from "@/pages/AuthPage";
 import { Shell } from "@/components/Shell";
 import { ChatPage } from "@/pages/ChatPage";
+import { OutdatedPageNotice } from "@/components/VersionInfo";
+import { reportServerBuild, startVersionWatch } from "@/lib/version";
 
 const ProjectPage = lazy(() => import("@/pages/ProjectPage").then((m) => ({ default: m.ProjectPage })));
 const SchedulesPage = lazy(() => import("@/pages/SchedulesPage").then((m) => ({ default: m.SchedulesPage })));
@@ -16,17 +18,30 @@ const SettingsPage = lazy(() => import("@/pages/settings/SettingsPage").then((m)
 const Spin = () => <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
 
 export function App() {
+  return (
+    <>
+      <AppScreens />
+      <OutdatedPageNotice />
+    </>
+  );
+}
+
+function AppScreens() {
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      setStatus(await api<StatusResponse>("/status"));
+      const s = await api<StatusResponse>("/status");
+      reportServerBuild(s.build);
+      setStatus(s);
     } catch (e) {
       setError((e as Error).message);
     }
   }, []);
+
+  useEffect(() => startVersionWatch(), []);
 
   useEffect(() => {
     load();

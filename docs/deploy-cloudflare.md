@@ -156,6 +156,8 @@ npx wrangler pages deploy                    # 讀取 wrangler.toml 的 pages_bu
 
 `wrangler pages deploy` 會一併編譯根目錄的 `functions/`。Secrets 的設定方式同第 3 節。
 
+介面顯示的 commit：Git 整合時取自 `CF_PAGES_COMMIT_SHA`；以 Wrangler CLI 從本機上傳時取自本機的 git（`npm run build` 會寫入版本資訊，請在要上傳的 commit 上建置）。
+
 ## 疑難排解
 
 | 症狀 | 可能原因 |

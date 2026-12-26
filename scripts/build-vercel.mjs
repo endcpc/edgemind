@@ -93,11 +93,15 @@ if (process.env.VERCEL !== "1") {
   const base = `http://127.0.0.1:${server.address().port}`;
   const status = await (await fetch(`${base}/api?__em_path=/status`)).json();
   const cronRes = await fetch(`${base}/api?__em_path=/cron/vercel`);
+  const version = await (await fetch(`${base}/api?__em_path=/version`)).json();
   server.close();
   for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
-  if (status.env?.ok !== false || cronRes.status !== 401) {
-    console.error("vercel smoke failed", status, cronRes.status);
+  const { readBuildInfo } = await import("./build-info.mjs");
+  const info = readBuildInfo();
+  const sameBuild = (b) => !!b && b.version === info?.version && b.commit === info?.commit && b.builtAt === info?.builtAt;
+  if (status.env?.ok !== false || cronRes.status !== 401 || !sameBuild(status.build) || !sameBuild(version)) {
+    console.error("vercel smoke failed", status, cronRes.status, version, info);
     process.exit(1);
   }
-  console.log("smoke: vercel bundle serves /api/status via the rewrite; /api/cron/vercel rejects without CRON_SECRET");
+  console.log(`smoke: vercel bundle serves /api/status and /api/version (build ${info?.commitShort ?? "unknown commit"}) via the rewrite; /api/cron/vercel rejects without CRON_SECRET`);
 }

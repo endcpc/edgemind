@@ -12,6 +12,26 @@ export interface StatusResponse {
   setupRequired: boolean;
   authenticated: boolean;
   version: string;
+  /** Build of the API that answered (absent on servers older than this field). */
+  build?: BuildInfo;
+}
+
+/**
+ * Version info stamped at build time (scripts/build-info.mjs). `commit` is the full SHA or null when the build had
+ * no commit source (shown as "unknown"); `builtAt` is ISO 8601 UTC. Public: GET /api/version and /api/status.
+ */
+export interface BuildInfo {
+  version: string;
+  commit: string | null;
+  commitShort: string | null;
+  branch: string | null;
+  builtAt: string | null;
+}
+
+/** Where the web UI checks for newer commits (GET/PUT /api/settings/update-source). `repo` "" ⇒ check disabled. */
+export interface UpdateSourceDTO {
+  repo: string;
+  branch: string;
 }
 
 export interface ProviderDTO {

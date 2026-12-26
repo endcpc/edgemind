@@ -5,6 +5,8 @@ node_modules/
 dist/
 build-out/
 *.tsbuildinfo
+# 建置資訊（版本 / commit / 建置時間；scripts/build-info.mjs 於 install 與 build 時產生）
+server/src/build-info.generated.json
 coverage/
 
 # 平台本機狀態

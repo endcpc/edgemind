@@ -39,6 +39,8 @@ npm start          # node build-out/node/server.mjs
 | `EDGEMIND_SCHEDULER` | on | `off` 關閉內建排程（改用外部 cron 時） |
 | `PG_POOL_MAX` | 5 | node-postgres 連線池大小 |
 | `STATIC_DIR` | `web/dist` | 前端檔案目錄 |
+| `EDGEMIND_COMMIT` | （git） | **建置時**使用：介面顯示的 commit。建置目錄是 git checkout 時自動取得，不需設定；沒有 `.git` 的建置（Docker、部分平台）請設定，否則顯示「未知」、更新檢查也無法比對 |
+| `EDGEMIND_BRANCH` | （git） | **建置時**使用：介面顯示的分支（選填） |
 
 與其他平台共用同一個資料庫時，`ENCRYPTION_KEY` 必須完全相同，否則已儲存的金鑰無法解密；`JWT_SECRET` 可以不同。
 共用 bucket 時，CORS 的 AllowedOrigins 要加上新網址。
@@ -73,9 +75,14 @@ npm start          # node build-out/node/server.mjs
 ## Docker（任何主機）
 
 ```bash
-docker build -f deploy/docker/Dockerfile -t edgemind .
+docker build -f deploy/docker/Dockerfile \
+  --build-arg EDGEMIND_COMMIT=$(git rev-parse HEAD) \
+  --build-arg EDGEMIND_BRANCH=$(git rev-parse --abbrev-ref HEAD) \
+  -t edgemind .
 docker run -p 3000:3000 --env-file .env edgemind
 ```
+
+`.dockerignore` 不送出 `.git`，所以 commit 要用 build arg 傳入（介面的版本列與更新檢查會用到）；省略時版本照常顯示、commit 顯示「未知」。
 
 ## 反向代理
 

@@ -11,12 +11,14 @@
   "scripts": {
     "dev": "npm run dev -w web",
     "dev:api": "npm run dev -w server",
-    "build": "npm run gen:migrations -w server && npm run build -w web && npm run build:functions",
+    "build": "npm run gen:build-info && npm run gen:migrations -w server && npm run build -w web && npm run build:functions",
     "build:functions": "node scripts/build-functions.mjs",
-    "build:vercel": "npm run gen:migrations -w server && npm run build -w web && node scripts/build-vercel.mjs",
+    "build:vercel": "npm run gen:build-info && npm run gen:migrations -w server && npm run build -w web && node scripts/build-vercel.mjs",
     "test": "npm run test -w server && npm run test -w web",
-    "typecheck": "tsc -p shared && tsc -p server && tsc -p web --noEmit",
+    "typecheck": "node scripts/build-info.mjs --if-missing && tsc -p shared && tsc -p server && tsc -p web --noEmit",
     "check:i18n": "node scripts/check-i18n.mjs",
+    "gen:build-info": "node scripts/build-info.mjs",
+    "postinstall": "node scripts/build-info.mjs --if-missing",
     "db:generate": "npm run db:generate -w server",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "start": "node build-out/node/server.mjs"
