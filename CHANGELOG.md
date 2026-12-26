@@ -2,6 +2,7 @@
 
 ## 未發布
 
+- **English 模式下模型仍回中文**：英文系統提示原本只寫「用與使用者相同的語言回答」，模型會被中文的記憶、對話摘要、專案指示、Skill 或較早的中文訊息帶回中文。改為：以使用者「最新一則訊息」的語言回答，注入的內容與較早訊息的語言一律不影響；最新訊息沒有明確語言（只有程式碼、連結或數字）時用英文。正體中文的提示不變。新增 `server/test/reply-language.test.ts`。
 - **安全更新**：`pdfjs-dist` 5.7.284 → 6.5.438（GHSA-hq66-cqwq-w95j／CVE-2026-16633：檢視器在開啟惡意 PDF 時可執行其中的 JavaScript，6.2.108 修正）。EdgeMind 只用它在瀏覽器抽取知識庫 PDF 的文字，不載入註解層與腳本沙盒；v6 改以 loading task 釋放文件。新增 e2e `kb-pdf.spec.ts`：真實瀏覽器內抽取文字，且帶 OpenAction JavaScript 的 PDF 不會執行。
 - **安全更新**：`hono` 4.13.18 → 4.13.27（GHSA-4g8q-x826-x59j、GHSA-35wx-x9pq-979x、GHSA-j3r2-rrfw-mq2r、GHSA-w7f3-43qv-6mx9、GHSA-wc4m-2pcm-27j4 等，2026-12-14 發布）；`@hono/node-server` 2.1.8 → 2.1.13（GHSA-fc93-c74h-77mv：回應串流出錯時 500 回應本文不再帶錯誤訊息，影響常駐 Node 與 Vercel 部署）。
 - **預設介面語言改為 English**：沒有選過語言的瀏覽器與部署（沒有 `X-EdgeMind-Locale` 標頭、也沒有 `ui_locale` 設定）改顯示英文，伺服器訊息、排程與 A2A 等無標頭呼叫、送給模型的提示也一樣。**既有部署若要維持正體中文**，到 Settings → Appearance → Language 選「正體中文」一次即可（同時存成部署設定，其他瀏覽器會跟著採用）。選擇正體中文時輸出與之前逐字相同。內部的來源語言仍是 zh-TW（`SOURCE_LOCALE`），與預設語言（`DEFAULT_LOCALE`）分開；`index.html` 與 PWA manifest 預設改為英文，Service Worker 快取版本升為 v2。
